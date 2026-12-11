@@ -1,5 +1,33 @@
-"use strict";
-const CACHE="alpello-shell-v1";const SHELL=["./","./index.html","./app.js","./manifest.webmanifest","./icon.svg"];
-self.addEventListener("install",event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(SHELL)).then(()=>self.skipWaiting())));
-self.addEventListener("activate",event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith("alpello-shell-")&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
-self.addEventListener("fetch",event=>{const req=event.request;if(req.method!=="GET"||new URL(req.url).origin!==self.location.origin||!new URL(req.url).pathname.startsWith(new URL(self.registration.scope).pathname))return;event.respondWith(fetch(req).then(response=>{if(response.ok&&SHELL.some(p=>new URL(p,self.registration.scope).href===req.url)){const copy=response.clone();event.waitUntil(caches.open(CACHE).then(cache=>cache.put(req,copy)));}return response;}).catch(async()=>{const cached=await caches.match(req);if(cached)return cached;if(req.mode==="navigate"){const home=await caches.match("./index.html");if(home)return home;}return new Response("Çevrimdışı",{status:503});}));});
+// ALPELLO Mobil — çevrimdışı çalışma
+// Uygulama dosyaları: önce ağ (güncel sürüm), olmazsa önbellek.
+// Büyük OCR dosyaları (.wasm, .traineddata) OCR işçisi tarafından ayrı önbellekte tutulur.
+'use strict';
+const SURUM = 'alpello-kabuk-v0.2.0';
+const KABUK = [
+  './', './index.html', './app.css', './app.js', './parser.js', './store.js', './crypto.js', './ocr.js', './ocr-worker.js',
+  './xlsx.js', './export.js', './backup.js', './manifest.webmanifest', './icon.svg', './apple-touch-icon.png',
+  './icon-192.png', './icon-512.png', './tesseract-core-simd-lstm.js', './tesseract-core-lstm.js',
+];
+
+self.addEventListener('install', e => {
+  e.waitUntil(caches.open(SURUM).then(c => c.addAll(KABUK)).then(() => self.skipWaiting()));
+});
+
+self.addEventListener('activate', e => {
+  e.waitUntil(caches.keys()
+    .then(k => Promise.all(k.filter(x => x.startsWith('alpello-kabuk-') && x !== SURUM || x.startsWith('alpello-shell-')).map(x => caches.delete(x))))
+    .then(() => self.clients.claim()));
+});
+
+self.addEventListener('fetch', e => {
+  const req = e.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+  if (/\.(wasm|traineddata)$/.test(url.pathname)) return; // OCR işçisi kendi önbelleğini yönetir
+  e.respondWith(fetch(req).then(r => {
+    if (r.ok) { const k = r.clone(); e.waitUntil(caches.open(SURUM).then(c => c.put(req, k))); }
+    return r;
+  }).catch(async () => (await caches.match(req, { ignoreSearch: true })) ||
+    (req.mode === 'navigate' ? await caches.match('./index.html') : new Response('Çevrimdışı', { status: 503 }))));
+});

@@ -1,9 +1,303 @@
 <!doctype html>
-<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#102038"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><title>ALPELLO Mobil</title><link rel="manifest" href="./manifest.webmanifest"><link rel="apple-touch-icon" href="./icon.svg"><style>
-:root{font-family:-apple-system,BlinkMacSystemFont,system-ui,sans-serif;color:#132337;background:#eef2f7;line-height:1.45}*{box-sizing:border-box}body{margin:0;padding:0 0 calc(24px + env(safe-area-inset-bottom))}header{background:#102038;color:white;padding:calc(20px + env(safe-area-inset-top)) 20px 25px}header h1{font-size:25px;margin:0;letter-spacing:1px}header p{margin:4px 0 0;color:#cbd5e1;font-size:13px}main{max-width:720px;margin:auto;padding:16px;display:grid;gap:14px}section{background:white;border:1px solid #e2e8f0;border-radius:18px;padding:16px;box-shadow:0 4px 14px #10203808}h2{font-size:17px;margin:0 0 12px}p{margin:6px 0 12px}label{font-size:13px;font-weight:600;display:block;margin:8px 0 4px}button,input,textarea{font:inherit}button,.pick{border:0;border-radius:11px;padding:13px 12px;font-weight:650;text-align:center;cursor:pointer;background:#e8eef6;color:#14243a;display:block;min-height:48px}button.primary,.pick.primary{background:#1659b7;color:white}button:disabled{opacity:.45;cursor:not-allowed}input:not([type=file]),textarea{width:100%;border:1px solid #b9c7d7;border-radius:9px;padding:10px;min-height:44px;color:inherit;background:white;font-size:16px}input[type=file]{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}input[type=file]:focus+label{outline:3px solid #78b3ff}textarea{resize:vertical}.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.wide{grid-column:1/-1}.sub{color:#526478;font-size:13px}.notice{padding:10px;border-radius:10px;background:#edf5ff;color:#153b72;white-space:pre-wrap;font-size:14px}.error{background:#fff1f0;color:#9b211a}.list{display:grid;gap:9px}.entry{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px;border:1px solid #dbe3ec;border-radius:12px}.entry div{min-width:0;overflow-wrap:anywhere}.entry button{flex-shrink:0}#photo{display:block;width:100%;max-height:360px;object-fit:contain;background:#f1f5f9;border-radius:12px;margin:8px 0}#photo[hidden],[hidden]{display:none!important}progress{width:100%;height:10px}.danger{color:#a52525}small{font-size:12px}footer{text-align:center;color:#62748a;font-size:12px;padding:10px}.row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}summary{cursor:pointer;font-weight:600}button:focus-visible,.pick:focus-visible{outline:3px solid #78b3ff}#stats{font-weight:600}.warning{color:#8a5000}</style></head>
-<body><header><h1>ALPELLO <span style="color:#85bcff">MOBİL</span></h1><p>Fiş tarama ve muhasebe hazırlığı · v0.1</p></header><main>
-<section><h2>Yeni fiş</h2><label for="taxpayer">Mükellef / firma</label><input id="taxpayer" list="taxpayers" placeholder="Firma adını yaz veya seç" maxlength="150"><datalist id="taxpayers"></datalist>
-<div class="grid" style="margin-top:12px"><div><input id="camera" type="file" accept="image/*" capture="environment"><label for="camera" class="pick primary">📷 Fiş çek</label></div><div><input id="gallery" type="file" accept="image/*,.heic,.heif" multiple><label for="gallery" class="pick">🖼️ Galeriden seç</label></div></div><button id="manual" style="width:100%;margin-top:8px">Elle fiş ekle</button><p class="sub">Fotoğraflar cihazın tarayıcı deposunda tutulur. OCR ilk kullanımda internetten motor ve dil dosyası indirir; fişleri sunucuya gönderen bir uygulama uç noktası yoktur. Test sürümü: gerçek müşteri verilerinden önce örnek fişle deneyin.</p><div id="status" class="notice" role="status" aria-live="polite">Uygulama başlatılıyor…</div><progress id="progress" max="1" value="0" hidden></progress></section>
-<section id="editor" hidden><div class="row"><h2>Fişi kontrol et</h2><span id="queueCount" class="sub"></span></div><img id="photo" alt="Fiş önizlemesi" hidden><div class="grid"><button id="scan" class="primary">Yazıyı oku (OCR)</button><button id="next">Sonraki / vazgeç</button></div><form id="receiptForm"><div class="grid"><div class="wide"><label for="merchant">Satıcı / işyeri</label><input id="merchant" maxlength="180" required></div><div><label for="date">Fiş tarihi</label><input id="date" type="date" required></div><div><label for="receiptNo">Fiş numarası</label><input id="receiptNo" maxlength="50"></div><div class="wide"><label for="vkn">VKN / TCKN (varsa)</label><input id="vkn" inputmode="numeric" maxlength="11" pattern="[0-9]{10}|[0-9]{11}"></div><div><label for="total">Toplam (TL)</label><input id="total" inputmode="decimal" placeholder="0,00" required></div><div><label for="vat">Toplam KDV (TL)</label><input id="vat" inputmode="decimal" placeholder="Bilinmiyorsa boş"></div><div class="wide"><label for="note">Açıklama / masraf türü</label><input id="note" maxlength="200"></div></div><details style="margin:12px 0"><summary>OCR ham metni</summary><textarea id="raw" rows="5" placeholder="Okunan metin"></textarea><button type="button" id="parse" style="width:100%">Metinden alanları çıkar</button></details><p class="sub warning">KDV dağılımı ve hesap kodları doğrulanmadan LUCA'ya kayıt gönderilmez. Kaydetmeden önce tüm alanları kontrol edin.</p><button class="primary" id="save" type="submit" style="width:100%">Kontrol ettim · kaydet</button></form></section>
-<section><div class="row"><h2>Fiş arşivi</h2><span id="stats" class="sub">0 fiş</span></div><label for="filter">Mükellef / satıcı / fiş no ile ara</label><input id="filter" placeholder="Ara…"><div class="grid" style="margin:12px 0"><button id="export">Excel uyumlu CSV</button><button id="backup">Fotoğraflı yedek</button><button id="restoreBtn" class="wide">Yedekten geri yükle</button><input id="restore" type="file" accept=".json,application/json"></div><div id="archive" class="list"></div><p class="sub">CSV, LUCA aktarım dosyası değildir; dışa aktarılan veriyi kontrol edin. Tarayıcı verisi silinirse arşiv kaybolabilir; düzenli yedek alın ve güvenli saklayın.</p></section>
-</main><footer>ALPELLO · Yerel fiş arşivi · LUCA entegrasyonu henüz doğrulanmadı</footer><script src="./app.js" defer></script></body></html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self'; connect-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta name="theme-color" content="#102038">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="ALPELLO">
+<meta name="format-detection" content="telephone=no">
+<title>ALPELLO Mobil</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
+<link rel="stylesheet" href="./app.css">
+</head>
+<body>
+
+<!-- KİLİT EKRANI -->
+<div id="kilit" class="kilit" hidden>
+  <div class="kilit-kutu">
+    <h1>ALPELLO <span>MOBİL</span></h1>
+    <p>Veriler şifreli. Devam etmek için parolanızı girin.</p>
+    <form id="kilitFormu">
+      <input id="kilitParola" type="password" autocomplete="current-password" placeholder="Parola" required>
+      <button class="btn birincil tam" type="submit">Kilidi aç</button>
+    </form>
+    <p id="kilitHata" class="hata-metin" role="alert"></p>
+    <details class="kucuk"><summary>Parolamı unuttum</summary>
+      <p>Parola hiçbir yerde saklanmaz ve kurtarılamaz. Verilere yalnızca şifreli yedeği ve yedek parolasını kullanarak yeniden ulaşabilirsiniz.</p>
+    </details>
+  </div>
+</div>
+
+<header class="ust">
+  <div class="ust-satir">
+    <h1>ALPELLO <span>MOBİL</span></h1>
+    <select id="aktifMukellef" aria-label="Aktif mükellef"></select>
+    <button id="btnKilitle" class="ust-btn" hidden aria-label="Kilitle">🔒</button>
+  </div>
+</header>
+
+<div id="bantlar"></div>
+
+<main>
+  <!-- FİŞLER -->
+  <section id="ekran-fisler" class="ekran aktif">
+    <div class="ozet" id="ozet"></div>
+    <input id="ara" type="search" placeholder="Satıcı, VKN, fiş no, açıklama ara" autocomplete="off" aria-label="Ara">
+    <div class="cipler" id="durumFiltre">
+      <button class="cip secili" data-durum="">Tümü</button>
+      <button class="cip" data-durum="kontrol">Kontrol</button>
+      <button class="cip" data-durum="onaylandi">Onaylı</button>
+      <button class="cip" data-durum="okunamadi">Okunamadı</button>
+      <button class="cip" data-durum="sirada">Sırada</button>
+    </div>
+    <div class="aralik">
+      <input id="basTarih" type="date" aria-label="Başlangıç tarihi"><span>–</span><input id="bitTarih" type="date" aria-label="Bitiş tarihi">
+    </div>
+    <div class="buton-satir">
+      <button class="btn" id="btnAktar">Excel / CSV / LUCA</button>
+      <button class="btn" id="btnTopluOnay">Uyarısızları onayla</button>
+    </div>
+    <ul class="liste" id="fisListesi"></ul>
+    <button class="btn tam" id="btnDahaFazla" hidden>Daha fazla göster</button>
+    <p class="bos" id="bosListe" hidden></p>
+  </section>
+
+  <!-- EKLE -->
+  <section id="ekran-ekle" class="ekran">
+    <p class="aciklama" id="ekleBilgi"></p>
+    <div class="ekle-grid">
+      <div>
+        <input id="kamera" class="dosya-gizli" type="file" accept="image/*" capture="environment">
+        <label for="kamera" class="buyuk-btn birincil">📷<span>Fiş çek</span></label>
+      </div>
+      <div>
+        <input id="galeri" class="dosya-gizli" type="file" accept="image/*" multiple>
+        <label for="galeri" class="buyuk-btn">🖼️<span>Galeriden toplu seç</span></label>
+      </div>
+    </div>
+    <button class="btn tam" id="btnElle">Elle fiş ekle (fotoğrafsız)</button>
+    <p class="kucuk">Seçilen fotoğraflar önce cihaza kaydedilir, sonra sırayla otomatik okunur. Uygulama kapansa bile okunmamış fişler kaybolmaz; yeniden açınca okuma kaldığı yerden sürer. Okuma tamamen telefonda yapılır, internet ve ücretli servis gerekmez.</p>
+    <div class="kuyruk-ust">
+      <h2>Okuma sırası</h2>
+      <button class="btn kucuk-btn" id="btnKuyrukDurdur">Duraklat</button>
+    </div>
+    <div id="ocrDurum" class="not" role="status" aria-live="polite">Bekleyen fiş yok.</div>
+    <progress id="ocrIlerleme" max="1" value="0" hidden></progress>
+    <ul class="kuyruk" id="kuyruk"></ul>
+  </section>
+
+  <!-- MÜKELLEFLER -->
+  <section id="ekran-mukellef" class="ekran">
+    <button class="btn birincil tam" id="btnYeniMukellef">+ Yeni mükellef</button>
+    <ul class="liste" id="mukellefListesi"></ul>
+    <p class="bos" id="bosMukellef">Henüz mükellef yok. Fişler seçili mükellefe kaydedilir.</p>
+  </section>
+
+  <!-- AYARLAR -->
+  <section id="ekran-ayarlar" class="ekran">
+    <div class="kart">
+      <h2>Güvenlik</h2>
+      <p id="guvenlikDurum"></p>
+      <div class="buton-satir" id="guvenlikButonlar"></div>
+      <label>Otomatik kilit
+        <select id="kilitSuresi"><option value="1">1 dakika</option><option value="5">5 dakika</option><option value="15">15 dakika</option><option value="60">1 saat</option></select>
+      </label>
+    </div>
+
+    <div class="kart">
+      <h2>Yedekleme</h2>
+      <p id="yedekDurum" class="kucuk"></p>
+      <div class="buton-satir">
+        <button class="btn birincil" id="btnYedekAl">Şifreli yedek al</button>
+        <button class="btn" id="btnYedekYukle">Yedekten yükle</button>
+      </div>
+      <input id="yedekDosya" class="dosya-gizli" type="file" multiple accept=".alpbak,.json,application/json,application/octet-stream">
+      <p class="kucuk">Yedek, belirlediğiniz parolayla şifrelenir. Büyük arşivler birden çok parça dosyaya bölünür; geri yüklerken tüm parçaları birlikte seçin. v0.1 yedekleri (.json) de yüklenebilir.</p>
+    </div>
+
+    <div class="kart">
+      <h2>LUCA aktarımı</h2>
+      <p id="lucaDurum"></p>
+      <button class="btn tam" id="btnLucaSablon">LUCA şablonunu yönet</button>
+    </div>
+
+    <div class="kart">
+      <h2>Fiş okuma (OCR)</h2>
+      <p class="kucuk">Ücretsiz Tesseract motoru ve Türkçe dil dosyası bu uygulamayla birlikte gelir (yaklaşık 11 MB). İlk okumada bir kez indirilir, sonra internetsiz çalışır.</p>
+      <button class="btn tam" id="btnOcrHazirla">Çevrimdışı kullanım için şimdi indir</button>
+      <label>Sayfa düzeni
+        <select id="ocrPsm"><option value="3">Otomatik (önerilen)</option><option value="4">Tek sütun</option><option value="6">Tek metin bloğu</option></select>
+      </label>
+      <label class="onay"><input type="checkbox" id="otomatikOnay"> Hiç uyarı çıkmayan fişleri otomatik onayla</label>
+      <p class="kucuk">Önerilmez: OCR yanlış okuyup tutarlı bir sonuç üretebilir. Onaydan önce görselle karşılaştırın.</p>
+    </div>
+
+    <div class="kart">
+      <h2>Depolama</h2>
+      <p id="depolamaDurum" class="kucuk"></p>
+      <button class="btn tam" id="btnV01Sil" hidden>Eski v0.1 verisini sil</button>
+    </div>
+    <p class="kucuk orta">ALPELLO Mobil v<span id="surum"></span></p>
+  </section>
+</main>
+
+<nav class="alt-menu">
+  <button data-ekran="fisler" class="secili"><span>🧾</span>Fişler</button>
+  <button data-ekran="ekle"><span>➕</span>Ekle<b class="rozet" id="rozet" hidden></b></button>
+  <button data-ekran="mukellef"><span>👤</span>Mükellef</button>
+  <button data-ekran="ayarlar"><span>⚙️</span>Ayarlar</button>
+</nav>
+
+<!-- FİŞ DETAY -->
+<div class="sayfa" id="detay" hidden>
+  <div class="sayfa-ust"><button class="geri" data-kapat>‹ Geri</button><strong id="detayBaslik">Fiş</strong><button class="geri sag" id="btnFisSil">Sil</button></div>
+  <div class="sayfa-icerik">
+    <div class="gorsel" id="gorselKutu" hidden><img id="detayGorsel" alt="Fiş görseli"></div>
+    <p class="kucuk orta" id="gorselIpucu" hidden>Yakınlaştırmak için görsele dokunun.</p>
+    <div id="detayUyari" class="uyarilar"></div>
+    <form id="fisFormu" class="form" autocomplete="off" novalidate>
+      <label>Mükellef <select name="taxpayerId"></select></label>
+      <label>Satıcı / işyeri <input name="merchant" maxlength="180"></label>
+      <div class="iki">
+        <label>Fiş tarihi <input name="date" type="date"></label>
+        <label>Fiş no <input name="receiptNo" inputmode="numeric" maxlength="50"></label>
+      </div>
+      <label>Satıcı VKN / TCKN <b class="isaret" id="vknIsaret"></b><input name="vkn" inputmode="numeric" maxlength="11"></label>
+      <div class="iki">
+        <label>Toplam (TL) <input name="total" inputmode="decimal" placeholder="0,00"></label>
+        <label>Toplam KDV (TL) <input name="vat" inputmode="decimal" placeholder="0,00"></label>
+      </div>
+      <fieldset>
+        <legend>KDV oranları</legend>
+        <div id="kdvSatirlari"></div>
+        <div class="buton-satir">
+          <button type="button" class="btn kucuk-btn" id="btnKdvEkle">+ Oran ekle</button>
+          <button type="button" class="btn kucuk-btn" id="btnKdvTek">Tek orandan hesapla</button>
+        </div>
+      </fieldset>
+      <p class="kucuk">Matrah: <b id="matrah">–</b></p>
+      <div class="iki">
+        <label>Ödeme <select name="payment"><option value="">Belirsiz</option><option value="nakit">Nakit</option><option value="kart">Kart</option></select></label>
+        <label>Gider hesabı <input name="expenseAccount" placeholder="Mükellef varsayılanı"></label>
+      </div>
+      <label>Açıklama / masraf türü <input name="note" maxlength="200"></label>
+      <details class="ham"><summary>OCR ham metni</summary>
+        <textarea name="raw" rows="6"></textarea>
+        <button type="button" class="btn tam" id="btnMetindenCikar">Metinden alanları yeniden çıkar</button>
+      </details>
+      <div class="buton-satir">
+        <button type="button" class="btn" id="btnYenidenOku">Yeniden oku</button>
+        <button type="button" class="btn" id="btnKaydet">Kaydet</button>
+      </div>
+      <button type="submit" class="btn birincil tam" id="btnOnayla">Kontrol ettim · onayla</button>
+      <div class="gezinti"><button type="button" class="btn metin" id="btnOnceki">‹ Önceki</button><button type="button" class="btn metin" id="btnSonraki">Sonraki ›</button></div>
+    </form>
+  </div>
+</div>
+
+<!-- MÜKELLEF -->
+<div class="sayfa" id="mukellefSayfa" hidden>
+  <div class="sayfa-ust"><button class="geri" data-kapat>‹ Geri</button><strong>Mükellef</strong><button class="geri sag" id="btnMukellefSil">Sil</button></div>
+  <div class="sayfa-icerik">
+    <form id="mukellefFormu" class="form" autocomplete="off" novalidate>
+      <label>Ünvan / ad soyad <input name="name" maxlength="150" required></label>
+      <label>VKN / TCKN <b class="isaret" id="mVknIsaret"></b><input name="vkn" inputmode="numeric" maxlength="11"></label>
+      <h3>Hesap kodları (LUCA aktarımı için)</h3>
+      <div class="iki">
+        <label>Gider <input name="gider" placeholder="ör. 770.01"></label>
+        <label>Nakit ödeme <input name="kasa" placeholder="ör. 100.01"></label>
+      </div>
+      <div class="iki">
+        <label>Kartla ödeme <input name="kart" placeholder="boşsa nakit hesabı"></label>
+        <label>İndirilecek KDV <input name="kdv" placeholder="ör. 191.01"></label>
+      </div>
+      <div class="uc">
+        <label>KDV %1 <input name="kdv1" placeholder="boşsa üstteki"></label>
+        <label>KDV %10 <input name="kdv10" placeholder="boşsa üstteki"></label>
+        <label>KDV %20 <input name="kdv20" placeholder="boşsa üstteki"></label>
+      </div>
+      <p class="kucuk">Hesap kodları mükellefin hesap planından alınmalıdır; örnek değerler varsayılan değildir.</p>
+      <label>Not <input name="note" maxlength="200"></label>
+      <button type="submit" class="btn birincil tam">Kaydet</button>
+    </form>
+  </div>
+</div>
+
+<!-- DIŞA AKTAR -->
+<div class="sayfa" id="aktarSayfa" hidden>
+  <div class="sayfa-ust"><button class="geri" data-kapat>‹ Geri</button><strong>Dışa aktar</strong><span></span></div>
+  <div class="sayfa-icerik">
+    <form id="aktarFormu" class="form" novalidate>
+      <label>Mükellef <select name="taxpayerId"></select></label>
+      <div class="iki"><label>Başlangıç <input name="bas" type="date"></label><label>Bitiş <input name="bit" type="date"></label></div>
+      <label class="onay"><input type="checkbox" name="sadeceOnayli" checked> Sadece onaylı fişler</label>
+      <p id="aktarBilgi" class="not"></p>
+      <button type="button" class="btn birincil tam" id="btnExcel">Excel (.xlsx)</button>
+      <button type="button" class="btn tam" id="btnCsv">CSV (v0.1 uyumlu)</button>
+      <button type="button" class="btn tam" id="btnLuca">LUCA aktarım dosyası</button>
+      <p id="lucaKapi" class="kucuk"></p>
+      <div id="lucaRapor" class="uyarilar"></div>
+    </form>
+  </div>
+</div>
+
+<!-- LUCA ŞABLONU -->
+<div class="sayfa" id="lucaSayfa" hidden>
+  <div class="sayfa-ust"><button class="geri" data-kapat>‹ Geri</button><strong>LUCA şablonu</strong><span></span></div>
+  <div class="sayfa-icerik">
+    <div class="not">LUCA'nın "Excel'den fiş aktarımı" ekranında verilen şablon dosyasını yükleyin. Uygulama sütun başlıklarını okur; her sütunun hangi bilgiyle doldurulacağını siz eşleştirirsiniz. <b>Bir test aktarımıyla LUCA'da doğrulayıp onaylamadan LUCA dosyası üretilmez.</b></div>
+    <div class="buton-satir">
+      <button class="btn birincil" id="btnSablonYukle">Şablon dosyası yükle (.xlsx)</button>
+      <button class="btn" id="btnSablonOrnek">Örnek şablonla başla</button>
+    </div>
+    <input id="sablonDosya" class="dosya-gizli" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+    <p id="sablonKaynak" class="kucuk"></p>
+    <div id="eslesme"></div>
+    <div class="form">
+      <div class="iki">
+        <label>Tarih sütunları <select id="sablonTarih"><option value="tarih">Excel tarihi</option><option value="metin">Metin (GG.AA.YYYY)</option></select></label>
+        <label>Tutar sütunları <select id="sablonTutar"><option value="sayi">Sayı</option><option value="metin">Metin (1234,56)</option></select></label>
+      </div>
+      <div class="iki">
+        <label>Belge türü yazısı <input id="sablonBelge" placeholder="ör. Fiş"></label>
+        <label>Sonraki muhasebe fiş no <input id="sablonNo" type="number" min="1" inputmode="numeric"></label>
+      </div>
+      <button class="btn tam" id="btnSablonKaydet">Eşleştirmeyi kaydet</button>
+      <div class="kart onay-kart">
+        <p id="sablonOnayDurum"></p>
+        <label class="onay"><input type="checkbox" id="sablonOnayKutu"> Bu şablonla ürettiğim bir test dosyasını LUCA'ya aktardım ve kayıtların doğru oluştuğunu kontrol ettim.</label>
+        <label>Kontrol notu (ör. "Mali müşavir onayı, 12.12.2026 test")<input id="sablonOnayNot" maxlength="200"></label>
+        <div class="buton-satir">
+          <button class="btn" id="btnTestDosya">Test dosyası üret (1 fiş)</button>
+          <button class="btn birincil" id="btnSablonOnayla">Şablonu onayla</button>
+        </div>
+        <button class="btn metin" id="btnSablonOnayKaldir">Onayı kaldır</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- GENEL DİYALOG -->
+<div class="dialog-zemin" id="dialog" hidden>
+  <form class="dialog" id="dialogFormu" novalidate>
+    <h3 id="dialogBaslik"></h3>
+    <p id="dialogMesaj"></p>
+    <div id="dialogAlanlar" class="form"></div>
+    <p id="dialogHata" class="hata-metin" role="alert"></p>
+    <div class="buton-satir">
+      <button type="button" class="btn" id="dialogHayir">Vazgeç</button>
+      <button type="submit" class="btn birincil" id="dialogEvet">Tamam</button>
+    </div>
+  </form>
+</div>
+
+<div class="bildirim" id="bildirim" role="status" aria-live="polite"></div>
+<script type="module" src="./app.js"></script>
+</body>
+</html>
