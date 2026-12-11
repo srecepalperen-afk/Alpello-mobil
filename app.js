@@ -1,4 +1,4 @@
-// ALPELLO Mobil v0.2 — uygulama akışı
+// ALPELLO Mobil v0.3 — uygulama akışı
 import * as store from './store.js';
 import { ocr } from './ocr.js';
 import {
@@ -10,7 +10,8 @@ import { yedekOlustur, yedekOku } from './backup.js';
 import { csvOlustur, excelOlustur, lucaOlustur, sablonDurumu, ORNEK_SABLON, LUCA_ALANLARI, alanOner, dosyaAdi } from './export.js';
 import { xlsxBasliklar } from './xlsx.js';
 
-const SURUM = '0.2.0';
+import {layout,pdf} from './archive.js';
+const SURUM = '0.4.0';
 const SAYFA = 60;
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -119,6 +120,7 @@ const yeniId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toStr
 // ------------------------------------------------------------------ yükleme ve v0.1 göçü
 async function yukle() {
   [D.kayitlar, D.mukellefler] = await Promise.all([store.hepsi('kayitlar'), store.hepsi('mukellefler')]);
+  for (const r of D.kayitlar.filter(x => x.status === 'onaylandi' && hataVar(dogrula(x.fis)))) { r.status = 'kontrol'; delete r.approvedAt; await kayitYaz(r); }
   D.mukellefler.sort((a, b) => a.name.localeCompare(b.name, 'tr'));
 }
 
@@ -179,6 +181,7 @@ function kilitEkrani(goster) {
   if (goster) { $('#kilitParola').value = ''; $('#kilitHata').textContent = ''; setTimeout(() => $('#kilitParola').focus(), 50); }
 }
 async function kilitle() {
+  kameraKapat(); a4Dosya=null; $('#a4Paylas').hidden=true;
   store.kilitle();
   ocr.kapat();
   D.kayitlar = []; D.mukellefler = [];
@@ -189,8 +192,13 @@ async function kilitle() {
 }
 
 // ------------------------------------------------------------------ alma ve okuma kuyruğu
-async function dosyalariAl(dosyalar) {
-  const mk = D.ayar.aktifMukellef;
+let almaZinciri = Promise.resolve();
+function dosyalariAl(dosyalar) {
+ const mk = D.ayar.aktifMukellef;
+ const task = almaZinciri.then(()=>dosyalariKaydet(dosyalar,mk));
+ almaZinciri=task.catch(e=>bildir(e.message,5000)); return task;
+}
+async function dosyalariKaydet(dosyalar,mk) {
   if (!mk || !mukellef(mk)) {
     bildir('Önce üstten bir mükellef seçin ya da ekleyin.', 3500);
     if (!D.mukellefler.length) ekran('mukellef');
@@ -199,7 +207,6 @@ async function dosyalariAl(dosyalar) {
   const liste = [...dosyalar];
   let eklenen = 0, atlanan = 0;
   const hatalar = [];
-  ekran('ekle');
   for (let i = 0; i < liste.length; i++) {
     const d = liste[i];
     $('#ocrDurum').textContent = `Fotoğraflar kaydediliyor: ${i + 1}/${liste.length}`;
@@ -214,7 +221,7 @@ async function dosyalariAl(dosyalar) {
       };
       await kayitYaz(r, foto);
       eklenen++;
-      kuyrukCiz();
+      kuyrukCiz(); kuyrukCalistir();
     } catch (e) {
       hatalar.push(`${d.name || 'Fotoğraf'}: ${e.message}`);
     }
@@ -248,6 +255,29 @@ async function kuyrukCalistir() {
   }
 }
 
+async function cokluOku(foto, psm) {
+  const ilk = await ocr.oku(foto, psm);
+  const puan = a => { const f = normalize(metindenAyristir(a.metin)); return a.guven - 15 * dogrula(f).filter(x => x.seviye === 'hata').length; };
+  if (ilk.guven >= 90 && !hataVar(dogrula(normalize(metindenAyristir(ilk.metin))))) return ilk;
+  try {
+    const img = await createImageBitmap(foto);
+    const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+    const ctx = c.getContext('2d'); ctx.drawImage(img, 0, 0); img.close();
+    const d = ctx.getImageData(0, 0, c.width, c.height);
+    const hist = new Uint32Array(256);
+    for (let i=0;i<d.data.length;i+=4) { const g=Math.round(.299*d.data[i]+.587*d.data[i+1]+.114*d.data[i+2]); d.data[i]=d.data[i+1]=d.data[i+2]=g; hist[g]++; }
+    const n=d.data.length/4; let lo=0,hi=255,a=0,b=0;
+    while(lo<254 && (a+=hist[lo])<n*.02) lo++;
+    while(hi>lo+1 && (b+=hist[hi])<n*.02) hi--;
+    for(let i=0;i<d.data.length;i+=4) { const g=Math.max(0,Math.min(255,(d.data[i]-lo)*255/Math.max(1,hi-lo))); d.data[i]=d.data[i+1]=d.data[i+2]=g; }
+    ctx.putImageData(d,0,0);
+    const blob=await new Promise(res=>c.toBlob(res,'image/png')); c.width=c.height=0;
+    if (!blob) return ilk;
+    const ikinci=await ocr.oku(blob, psm===6?4:6);
+    return puan(ikinci)>puan(ilk)?ikinci:ilk;
+  } catch { return ilk; }
+}
+
 async function birFisOku(r) {
   r.status = 'okunuyor';
   await kayitYaz(r);
@@ -255,7 +285,7 @@ async function birFisOku(r) {
   try {
     const foto = await store.fotoOku(r.id, 'full');
     if (!foto) throw new Error('Fotoğraf bulunamadı.');
-    const { metin, guven } = await ocr.oku(foto, Number(D.ayar.psm) || 3);
+    const { metin, guven } = await cokluOku(foto, Number(D.ayar.psm) || 3);
     const p = metindenAyristir(metin);
     r.fis = normalize(p);
     r.raw = metin;
@@ -263,7 +293,8 @@ async function birFisOku(r) {
     r.ocrNot = p.notlar.join(' ');
     if (!metin.trim()) throw new Error('Fotoğrafta yazı bulunamadı. Daha net bir fotoğraf çekin ya da elle girin.');
     const u = kayitUyarilari(r);
-    r.status = D.ayar.otomatikOnay && u.length === 0 ? 'onaylandi' : 'kontrol';
+    r.status = 'kontrol';
+    delete r.approvedAt;
     if (r.status === 'onaylandi') r.approvedAt = new Date().toISOString();
   } catch (e) {
     r.status = 'okunamadi';
@@ -449,16 +480,7 @@ async function detayKaydet(onay) {
   const y = { ...r, taxpayerId: F.taxpayerId.value, fis: formdanFis(), expenseAccount: F.expenseAccount.value.trim(), note: F.note.value.trim(), raw: F.raw.value };
   const u = kayitUyarilari(y);
   if (onay) {
-    if (hataVar(u)) {
-      const v = await sor({
-        baslik: 'Fişte hata var',
-        mesaj: u.filter(x => x.seviye === 'hata').map(x => '• ' + x.mesaj).join('\n') + '\n\nYine de onaylamak için nedenini yazın (kayıtta saklanır).',
-        alanlar: [{ ad: 'neden', etiket: 'Onay nedeni' }], evet: 'Yine de onayla',
-        dogrula: v => (v.neden.trim().length < 5 ? 'Lütfen kısa bir açıklama yazın.' : ''),
-      });
-      if (!v) return false;
-      y.onayNotu = v.neden.trim();
-    }
+    if (hataVar(u)) { bildir('Eksik veya hatalı alanları düzeltmeden onaylanamaz.', 4000); return false; }
     y.status = 'onaylandi';
     y.approvedAt = new Date().toISOString();
   } else if (y.status === 'onaylandi' || y.status === 'okunamadi') {
@@ -665,7 +687,7 @@ async function ayarlarCiz() {
   const d = sablonDurumu(D.ayar.luca);
   $('#lucaDurum').innerHTML = d.hazir ? '<b class="isaret ok">✓ Şablon onaylı.</b>' : `<b class="isaret yok">Hazır değil.</b> ${esc(d.neden)}`;
   $('#ocrPsm').value = String(D.ayar.psm || 3);
-  $('#otomatikOnay').checked = !!D.ayar.otomatikOnay;
+  $('#otomatikOnay').checked = false;
   const b = await store.depolamaBilgisi();
   $('#depolamaDurum').textContent = `${D.kayitlar.length} fiş, ${D.mukellefler.length} mükellef.` +
     (b.kullanim !== null ? ` Kullanılan alan: ${(b.kullanim / 1048576).toFixed(1)} MB.` : '') +
@@ -689,6 +711,7 @@ function bantlariCiz() {
 
 // ------------------------------------------------------------------ gezinme
 function ekran(ad) {
+  if(ad!=="ekle") kameraKapat();
   $$('.ekran').forEach(e => e.classList.toggle('aktif', e.id === 'ekran-' + ad));
   $$('.alt-menu button').forEach(b => b.classList.toggle('secili', b.dataset.ekran === ad));
   if (ad === 'fisler') listeCiz();
@@ -698,6 +721,12 @@ function ekran(ad) {
 }
 
 function hepsiniCiz() { mukellefleriCiz(); listeCiz(); kuyrukCiz(); bantlariCiz(); ayarlarCiz(); }
+
+let stream=null, kameraNesil=0, a4Dosya=null;
+function kameraKapat(){kameraNesil++;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('#seriVideo').srcObject=null;$('#seriPanel').hidden=true;$('#aktifMukellef').disabled=false;}
+async function kameraAc(){if(!mukellef(D.ayar.aktifMukellef))return bildir('Önce mükellef seçin.');kameraKapat();const n=kameraNesil;try{const st=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:2560}},audio:false});if(n!==kameraNesil){st.getTracks().forEach(t=>t.stop());return;}stream=st;$('#seriVideo').srcObject=st;$('#seriPanel').hidden=false;$('#aktifMukellef').disabled=true;await $('#seriVideo').play();}catch(e){kameraKapat();bildir('Seri kamera açılamadı. Normal fiş çek seçeneğini kullanın.',5000);}}
+async function kameraCek(){const b=$('#seriCek'),v=$('#seriVideo');if(!stream||!v.videoWidth||b.disabled)return;b.disabled=true;const c=document.createElement('canvas');try{c.width=v.videoWidth;c.height=v.videoHeight;c.getContext('2d').drawImage(v,0,0);const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.95));if(!blob)throw Error('Fotoğraf alınamadı');await dosyalariAl([new File([blob],`fis-${Date.now()}.jpg`,{type:'image/jpeg'})]);}catch(e){bildir(e.message,5000);}finally{c.width=c.height=0;b.disabled=false;}}
+async function a4Hazirla(){const mk=D.ayar.aktifMukellef;if(!mukellef(mk))return bildir('Önce mükellef seçin.');const b=$('#a4Hazirla');b.disabled=true;a4Dosya=null;$('#a4Paylas').hidden=true;try{await almaZinciri;const records=D.kayitlar.filter(r=>r.taxpayerId===mk&&r.hasPhoto);if(!records.length)throw Error('Fotoğraf yok.');const items=[];for(const r of records){const blob=await store.fotoOku(r.id,'full');if(!blob)throw Error('Arşivde eksik fotoğraf var.');const url=URL.createObjectURL(blob);try{const im=new Image();im.src=url;await im.decode();items.push({width:im.naturalWidth,height:im.naturalHeight,bytes:new Uint8Array(await blob.arrayBuffer())});}finally{URL.revokeObjectURL(url);}}const pages=layout(items);a4Dosya=new File([pdf(pages)],'ALPELLO-A4-'+Date.now()+'.pdf',{type:'application/pdf'});$('#a4Bilgi').textContent=`${items.length} fiş · ${pages.length} A4 sayfa hazır. Baskıdan önce okunabilirliği kontrol edin.`;$('#a4Paylas').hidden=false;}catch(e){bildir(e.message,5000);}finally{b.disabled=false;}}
 
 // ------------------------------------------------------------------ olaylar
 function bagla() {
@@ -717,6 +746,11 @@ function bagla() {
     } catch (er) { $('#kilitHata').textContent = er.message; }
   });
 
+  $('#seriAc').addEventListener('click',kameraAc);
+  $('#seriKapat').addEventListener('click',kameraKapat);
+  $('#seriCek').addEventListener('click',kameraCek);
+  $('#a4Hazirla').addEventListener('click',a4Hazirla);
+  $('#a4Paylas').addEventListener('click',()=>{if(a4Dosya)paylas([a4Dosya]);});
   // fotoğraf alma
   for (const id of ['kamera', 'galeri']) {
     $('#' + id).addEventListener('change', e => { const f = [...(e.target.files || [])]; e.target.value = ''; if (f.length) dosyalariAl(f); });
@@ -970,7 +1004,7 @@ function bagla() {
 
   // otomatik kilit ve kuyruğu sürdürme
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { gizlenmeZamani = Date.now(); return; }
+    if (document.hidden) { kameraKapat(); gizlenmeZamani = Date.now(); return; }
     if (store.sifreli() && !store.kilitli() && gizlenmeZamani && Date.now() - gizlenmeZamani > (D.ayar.kilitDk || 5) * 60000) { kilitle(); return; }
     kuyrukCalistir();
   });

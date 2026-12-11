@@ -328,16 +328,16 @@ export function dogrula(f, { bugunIso = bugun() } = {}) {
     const [y, a, g] = bugunIso.split('-').map(Number);
     if (f.date < iso(y - 2, a, Math.min(g, 28))) e('date', 'uyari', 'Fiş 2 yıldan eski.');
   }
-  if (!f.receiptNo) e('receiptNo', 'uyari', 'Fiş numarası yok.');
+  if (!f.receiptNo) e('receiptNo', 'hata', 'Fiş numarası yok.');
 
-  if (!f.vkn) e('vkn', 'uyari', 'Satıcı VKN/TCKN yok.');
+  if (!f.vkn) e('vkn', 'hata', 'Satıcı VKN/TCKN yok.');
   else if (f.vkn.length !== 10 && f.vkn.length !== 11) e('vkn', 'hata', 'VKN 10, TCKN 11 haneli olmalı.');
   else if (!vergiNoGecerli(f.vkn)) e('vkn', 'hata', f.vkn.length === 10 ? 'VKN kontrol hanesi tutmuyor; rakamları fişle karşılaştırın.' : 'TCKN geçersiz; rakamları fişle karşılaştırın.');
 
   if (f.totalCents === null) e('totalCents', 'hata', 'Toplam tutar yok.');
   else if (f.totalCents <= 0) e('totalCents', 'hata', 'Toplam sıfırdan büyük olmalı.');
 
-  if (f.vatCents === null) e('vatCents', 'uyari', 'KDV tutarı yok.');
+  if (f.vatCents === null) e('vatCents', 'hata', 'KDV tutarı yok.');
   else if (f.vatCents < 0) e('vatCents', 'hata', 'KDV negatif olamaz.');
   else if (f.totalCents > 0) {
     if (f.vatCents >= f.totalCents) e('vatCents', 'hata', 'KDV, toplamdan küçük olmalı.');
@@ -348,10 +348,12 @@ export function dogrula(f, { bugunIso = bugun() } = {}) {
   for (const x of L) {
     if (x.rate === null || !KDV_ORANLARI.includes(x.rate)) { e('vatLines', 'hata', `%${x.rate ?? '?'} geçerli bir KDV oranı değil.`); continue; }
     if (f.date && f.date >= ORAN_DEGISIM_TARIHI && (x.rate === 8 || x.rate === 18)) e('vatLines', 'uyari', `%${x.rate} oranı ${tarihTR(ORAN_DEGISIM_TARIHI)} sonrası fişte beklenmez.`);
+    if (x.baseCents === null || x.baseCents < 0) e('vatLines', 'hata', 'Matrah eksik veya negatif.');
+    if (x.vatCents !== null && (x.vatCents < 0 || (x.rate === 0 && x.vatCents !== 0))) e('vatLines', 'hata', 'KDV satırı geçersiz.');
     if (x.vatCents === null) e('vatLines', 'hata', `%${x.rate} satırında KDV tutarı yok.`);
     if (x.rate > 0 && x.baseCents !== null && x.vatCents !== null) {
       const beklenen = Math.round(x.baseCents * x.rate / 100);
-      if (Math.abs(beklenen - x.vatCents) > Math.max(2, Math.round(x.vatCents * 0.01))) e('vatLines', 'uyari', `%${x.rate} satırında matrah × oran, KDV'yi tutmuyor.`);
+      if (Math.abs(beklenen - x.vatCents) > Math.max(2, Math.round(x.vatCents * 0.01))) e('vatLines', 'hata', `%${x.rate} satırında matrah × oran, KDV'yi tutmuyor.`);
     }
   }
   if (L.length && f.vatCents !== null && L.every(x => x.vatCents !== null)) {
@@ -360,9 +362,9 @@ export function dogrula(f, { bugunIso = bugun() } = {}) {
   }
   if (L.length && f.totalCents !== null && L.every(x => x.vatCents !== null && x.baseCents !== null)) {
     const t = L.reduce((a, x) => a + x.vatCents + x.baseCents, 0);
-    if (Math.abs(t - f.totalCents) > L.length * 2) e('vatLines', 'uyari', 'Matrah + KDV satırları genel toplamı tutmuyor.');
+    if (Math.abs(t - f.totalCents) > L.length * 2) e('vatLines', 'hata', 'Matrah + KDV satırları genel toplamı tutmuyor.');
   }
-  if (!L.length && f.vatCents > 0) e('vatLines', 'uyari', 'KDV oran dağılımı (%1/%10/%20) girilmedi.');
+  if (!L.length && f.vatCents !== null) e('vatLines', 'hata', 'KDV oran dağılımı (%1/%10/%20) girilmedi.');
   return u;
 }
 

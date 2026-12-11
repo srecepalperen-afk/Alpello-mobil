@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self'; connect-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; form-action 'none'">
 <meta name="theme-color" content="#102038">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -81,6 +81,9 @@
         <label for="galeri" class="buyuk-btn">🖼️<span>Galeriden toplu seç</span></label>
       </div>
     </div>
+    <button class="btn birincil tam" id="seriAc">Seri fiş çek</button>
+    <div id="seriPanel" hidden><video id="seriVideo" autoplay muted playsinline style="width:100%;max-height:55vh;background:#111"></video><div class="buton-satir"><button class="btn birincil" id="seriCek">Fotoğraf çek</button><button class="btn" id="seriKapat">Bitir</button></div></div>
+    <button class="btn tam" id="a4Hazirla">Seçili mükellefin A4 PDF arşivini hazırla</button><p id="a4Bilgi" class="kucuk" role="status"></p><button class="btn tam" id="a4Paylas" hidden>PDF kaydet / paylaş</button>
     <button class="btn tam" id="btnElle">Elle fiş ekle (fotoğrafsız)</button>
     <p class="kucuk">Seçilen fotoğraflar önce cihaza kaydedilir, sonra sırayla otomatik okunur. Uygulama kapansa bile okunmamış fişler kaybolmaz; yeniden açınca okuma kaldığı yerden sürer. Okuma tamamen telefonda yapılır, internet ve ücretli servis gerekmez.</p>
     <div class="kuyruk-ust">
@@ -134,7 +137,7 @@
       <label>Sayfa düzeni
         <select id="ocrPsm"><option value="3">Otomatik (önerilen)</option><option value="4">Tek sütun</option><option value="6">Tek metin bloğu</option></select>
       </label>
-      <label class="onay"><input type="checkbox" id="otomatikOnay"> Hiç uyarı çıkmayan fişleri otomatik onayla</label>
+      <label class="onay"><input type="checkbox" id="otomatikOnay" disabled> Otomatik onay kapalı — fişleri elle kontrol edin</label>
       <p class="kucuk">Önerilmez: OCR yanlış okuyup tutarlı bir sonuç üretebilir. Onaydan önce görselle karşılaştırın.</p>
     </div>
 
