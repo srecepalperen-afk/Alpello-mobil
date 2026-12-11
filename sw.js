@@ -1,0 +1,5 @@
+"use strict";
+const CACHE="alpello-shell-v1";const SHELL=["./","./index.html","./app.js","./manifest.webmanifest","./icon.svg"];
+self.addEventListener("install",event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(SHELL)).then(()=>self.skipWaiting())));
+self.addEventListener("activate",event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith("alpello-shell-")&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
+self.addEventListener("fetch",event=>{const req=event.request;if(req.method!=="GET"||new URL(req.url).origin!==self.location.origin||!new URL(req.url).pathname.startsWith(new URL(self.registration.scope).pathname))return;event.respondWith(fetch(req).then(response=>{if(response.ok&&SHELL.some(p=>new URL(p,self.registration.scope).href===req.url)){const copy=response.clone();event.waitUntil(caches.open(CACHE).then(cache=>cache.put(req,copy)));}return response;}).catch(async()=>{const cached=await caches.match(req);if(cached)return cached;if(req.mode==="navigate"){const home=await caches.match("./index.html");if(home)return home;}return new Response("Çevrimdışı",{status:503});}));});
