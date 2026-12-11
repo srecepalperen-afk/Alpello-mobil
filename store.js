@@ -8,6 +8,8 @@ const DB_SURUM = 1;
 let dbP = null;
 let anahtar = null;
 let kasa = null;
+/** Saklanan görsel türleri: orijinal (full), küçük resim (thumb), kırpılmış/düzeltilmiş (crop) */
+export const FOTO_TURLERI = ['full', 'thumb', 'crop'];
 
 function ac() {
   if (dbP) return dbP;
@@ -121,7 +123,7 @@ export const kayitSil = id => islem(['kayitlar', 'fotolar'], 'readwrite', s => {
 export async function fotoParcaYaz(id, tur, blob) {
   const mevcut = await islem('fotolar', 'readonly', s => s.fotolar.get(id));
   const p = await blobPaketle(id, tur, blob);
-  const yeni = { id, full: mevcut?.full ?? null, thumb: mevcut?.thumb ?? null, [tur]: p };
+  const yeni = { ...(mevcut || {}), id, [tur]: p };
   await islem('fotolar', 'readwrite', s => { s.fotolar.put(yeni); });
 }
 
@@ -157,9 +159,10 @@ async function sifrelemeTamamla(ilerleme = () => {}) {
   let n = 0;
   for (const id of idler) {
     const f = await islem('fotolar', 'readonly', s => s.fotolar.get(id));
-    if (!(f.full instanceof Blob) && !(f.thumb instanceof Blob)) continue;
-    const yeni = { id, full: f.full instanceof Blob ? await blobPaketle(id, 'full', f.full) : f.full,
-      thumb: f.thumb instanceof Blob ? await blobPaketle(id, 'thumb', f.thumb) : f.thumb };
+    const turler = FOTO_TURLERI.filter(t => f[t] instanceof Blob);
+    if (!turler.length) continue;
+    const yeni = { ...f };
+    for (const t of turler) yeni[t] = await blobPaketle(id, t, f[t]);
     await islem('fotolar', 'readwrite', s => { s.fotolar.put(yeni); });
     if (++n % 10 === 0) ilerleme(`fotoğraflar: ${n}`);
   }
@@ -181,7 +184,8 @@ export async function sifrelemeyiKapat(parola, ilerleme = () => {}) {
   const idler = await islem('fotolar', 'readonly', s => s.fotolar.getAllKeys());
   for (const id of idler) {
     const f = await islem('fotolar', 'readonly', s => s.fotolar.get(id));
-    const yeni = { id, full: await blobAc(id, 'full', f.full), thumb: await blobAc(id, 'thumb', f.thumb) };
+    const yeni = { id };
+    for (const t of FOTO_TURLERI) if (f[t]) yeni[t] = await blobAc(id, t, f[t]);
     await islem('fotolar', 'readwrite', s => { s.fotolar.put(yeni); });
   }
   await islem('meta', 'readwrite', s => { s.meta.delete('kasa'); });

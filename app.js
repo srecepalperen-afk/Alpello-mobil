@@ -1,17 +1,18 @@
 // ALPELLO Mobil v0.3 — uygulama akışı
 import * as store from './store.js';
-import { ocr } from './ocr.js';
+import { ocr, griJpeg } from './ocr.js';
 import {
   metindenAyristir, normalize, dogrula, hataVar, mukerrerBul, kurus, tl, tarihTR, matrah,
-  vergiNoGecerli, KDV_ORANLARI, tekOranBul,
+  vergiNoGecerli, KDV_ORANLARI, tekOranBul, okumaEksikleri, okumaBirlestir, gerekceyleOnaylanabilir, kdvDurumu, konaklamaOrani,
+  fisMi, otomatikOnay,
 } from './parser.js';
 import { parolaZayif } from './crypto.js';
 import { yedekOlustur, yedekOku } from './backup.js';
 import { csvOlustur, excelOlustur, lucaOlustur, sablonDurumu, ORNEK_SABLON, LUCA_ALANLARI, alanOner, dosyaAdi } from './export.js';
 import { xlsxBasliklar } from './xlsx.js';
 
-import {layout,pdf} from './archive.js';
-const SURUM = '0.4.0';
+import { PdfYazici, parcala } from './archive.js';
+const SURUM = '0.6.0';
 const SAYFA = 60;
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -120,8 +121,32 @@ const yeniId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toStr
 // ------------------------------------------------------------------ yükleme ve v0.1 göçü
 async function yukle() {
   [D.kayitlar, D.mukellefler] = await Promise.all([store.hepsi('kayitlar'), store.hepsi('mukellefler')]);
-  for (const r of D.kayitlar.filter(x => x.status === 'onaylandi' && hataVar(dogrula(x.fis)))) { r.status = 'kontrol'; delete r.approvedAt; await kayitYaz(r); }
+  // Kurallar sıkılaştıysa eski onayları kontrole al (gerekçeyle onaylananlar ve gerekçeyle aşılabilen hatalar hariç)
+  for (const r of D.kayitlar.filter(x => x.status === 'onaylandi')) {
+    const u = dogrula(r.fis);
+    if (!hataVar(u) || (r.onayNotu && gerekceyleOnaylanabilir(u))) continue;
+    r.status = 'kontrol'; delete r.approvedAt; delete r.onayKaynak;
+    r.ocrNot = 'Onay kaldırıldı: güncel kontrollerde hata bulundu.';
+    await kayitYaz(r);
+  }
   D.mukellefler.sort((a, b) => a.name.localeCompare(b.name, 'tr'));
+}
+
+/** Fotoğraf: çoklu fotoğraftan ayrılan kayıtlar orijinali kopyalamaz, kaynak kayda başvurur (depolama ve yedek şişmez) */
+const fotoGetir = (r, tur) => store.fotoOku(tur === 'full' ? (r.fotoKaynak || r.id) : r.id, tur);
+
+/** Kaydı siler; orijinal fotoğrafı başka kayıtlar kullanıyorsa fotoğraf önce onlardan birine taşınır */
+async function kayitSilFotoKoru(id) {
+  const bagli = D.kayitlar.filter(x => x.fotoKaynak === id);
+  if (bagli.length) {
+    const b = await store.fotoOku(id, 'full');
+    const [ilk, ...diger] = bagli;
+    if (b) await store.fotoParcaYaz(ilk.id, 'full', b);
+    delete ilk.fotoKaynak; await kayitYaz(ilk);
+    for (const d of diger) { d.fotoKaynak = ilk.id; await kayitYaz(d); }
+  }
+  await store.kayitSil(id);
+  D.kayitlar = D.kayitlar.filter(r => r.id !== id);
 }
 
 async function kayitYaz(r, foto) {
@@ -181,7 +206,7 @@ function kilitEkrani(goster) {
   if (goster) { $('#kilitParola').value = ''; $('#kilitHata').textContent = ''; setTimeout(() => $('#kilitParola').focus(), 50); }
 }
 async function kilitle() {
-  kameraKapat(); a4Dosya=null; $('#a4Paylas').hidden=true;
+  kameraKapat(); a4Dosya = null; D.partiPdf = null; $('#a4Paylas').hidden = true;
   store.kilitle();
   ocr.kapat();
   D.kayitlar = []; D.mukellefler = [];
@@ -237,12 +262,14 @@ async function dosyalariKaydet(dosyalar,mk) {
 async function kuyrukCalistir() {
   if (D.kuyrukCalisiyor || D.kuyrukDurdu || store.kilitli()) return;
   D.kuyrukCalisiyor = true;
+  D.parti ||= new Set();
   try {
     for (;;) {
       if (D.kuyrukDurdu || store.kilitli()) break;
       const r = D.kayitlar.filter(x => x.status === 'bekliyor').sort((a, b) => a.created.localeCompare(b.created))[0];
       if (!r) break;
       await birFisOku(r);
+      if (!r.silindi) D.parti.add(r.id);
       listeCiz();
     }
   } catch (e) {
@@ -253,29 +280,63 @@ async function kuyrukCalistir() {
     D.ocrMetin = '';
     kuyrukCiz();
   }
+  // Sıra bittiyse ve otomatik PDF açıksa: bu partide okunan fişlerin A4 PDF'i
+  const bekleyen = D.kayitlar.some(x => x.status === 'bekliyor' || x.status === 'okunuyor');
+  if (!bekleyen && D.parti?.size && D.ayar.otomatikPdf !== false && !store.kilitli() && !D.kuyrukDurdu) {
+    const ids = [...D.parti]; D.parti = new Set();
+    const l = D.kayitlar.filter(x => ids.includes(x.id) && x.hasPhoto);
+    if (l.length) {
+      try {
+        D.partiPdf = await a4Uret(l, 3, true, m => { D.partiPdfDurum = m; bantlariCiz(); });
+        D.partiPdfDurum = '';
+        bildir(`${l.length} fişin A4 PDF'i hazır.`, 4000);
+      } catch (e) { D.partiPdfDurum = ''; bildir('A4 PDF hazırlanamadı: ' + e.message, 5000); }
+      bantlariCiz();
+    }
+  }
 }
 
-async function cokluOku(foto, psm) {
-  const ilk = await ocr.oku(foto, psm);
-  const puan = a => { const f = normalize(metindenAyristir(a.metin)); return a.guven - 15 * dogrula(f).filter(x => x.seviye === 'hata').length; };
-  if (ilk.guven >= 90 && !hataVar(dogrula(normalize(metindenAyristir(ilk.metin))))) return ilk;
-  try {
-    const img = await createImageBitmap(foto);
-    const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
-    const ctx = c.getContext('2d'); ctx.drawImage(img, 0, 0); img.close();
-    const d = ctx.getImageData(0, 0, c.width, c.height);
-    const hist = new Uint32Array(256);
-    for (let i=0;i<d.data.length;i+=4) { const g=Math.round(.299*d.data[i]+.587*d.data[i+1]+.114*d.data[i+2]); d.data[i]=d.data[i+1]=d.data[i+2]=g; hist[g]++; }
-    const n=d.data.length/4; let lo=0,hi=255,a=0,b=0;
-    while(lo<254 && (a+=hist[lo])<n*.02) lo++;
-    while(hi>lo+1 && (b+=hist[hi])<n*.02) hi--;
-    for(let i=0;i<d.data.length;i+=4) { const g=Math.max(0,Math.min(255,(d.data[i]-lo)*255/Math.max(1,hi-lo))); d.data[i]=d.data[i+1]=d.data[i+2]=g; }
-    ctx.putImageData(d,0,0);
-    const blob=await new Promise(res=>c.toBlob(res,'image/png')); c.width=c.height=0;
-    if (!blob) return ilk;
-    const ikinci=await ocr.oku(blob, psm===6?4:6);
-    return puan(ikinci)>puan(ilk)?ikinci:ilk;
-  } catch { return ilk; }
+/** VKN'si onaylı fişlerden bilinen satıcının doğrulanmış ünvanı (OCR'ın ünvan hatalarını giderir) */
+function bilinenUnvan(vkn) {
+  if (!vkn || !vergiNoGecerli(vkn)) return '';
+  let enYeni = null;
+  for (const r of D.kayitlar) {
+    if (r.status !== 'onaylandi' || r.fis.vkn !== vkn || !r.fis.merchant || r.onayKaynak === 'otomatik') continue;
+    if (!enYeni || (r.updated || 0) > (enYeni.updated || 0)) enYeni = r;
+  }
+  return enYeni ? enYeni.fis.merchant : '';
+}
+
+/**
+ * Otomatik onay: yalnızca tüm bağımsız kontroller geçtiyse.
+ * VKN kontrol hanesi, tarih, TOPLAM–TOPKDV–oran tutarlılığı, mükerrer yok, uyarı yok, OCR güveni yeterli.
+ */
+function otomatikOnaylanabilir(r) {
+  if (D.ayar.otomatikOnay === false) return false;
+  const f = r.fis;
+  if (okumaEksikleri(f).length) return false;
+  if (!['dagitildi', 'kdvsiz'].includes(kdvDurumu(f))) return false;
+  // Sayfa ve tarih güveni, hesapla onarılmış değer ve tüm doğrulama uyarıları (parser.otomatikOnay)
+  return otomatikOnay(f, kayitUyarilari(r), { guven: r.ocrGuven, tarihGuven: r.ocrTarihGuven });
+}
+
+/**
+ * Fotoğrafta birden fazla fiş bulunduysa: bu kayıt ilk fişi alır, diğer her fiş için ayrı kayıt oluşturulup
+ * sıraya eklenir (aynı orijinal fotoğraf, kendi kırpma bölgesi). Okuma sırası: yukarıdan aşağı, soldan sağa.
+ */
+async function cokluFisAyir(r, foto, bolgeler) {
+  r.bolge = bolgeler[0];
+  r.cokluFoto = { sira: 1, adet: bolgeler.length };
+  for (let i = 1; i < bolgeler.length; i++) {
+    const y = {
+      ...r, id: yeniId(), status: 'bekliyor', fis: normalize({}), raw: '', ocrNot: '', hasCrop: false,
+      bolge: bolgeler[i], cokluFoto: { sira: i + 1, adet: bolgeler.length, kaynak: r.id }, fotoKaynak: r.id,
+      fileHash: (r.fileHash || '') + '#' + (i + 1), created: new Date(Date.parse(r.created) + i).toISOString(),
+    };
+    delete y.approvedAt; delete y.onayKaynak; delete y.ocrGuven; delete y.ocrGecis;
+    await kayitYaz(y);
+  }
+  bildir(`Fotoğrafta ${bolgeler.length} fiş bulundu; her biri ayrı kayıt olarak okunuyor.`, 4000);
 }
 
 async function birFisOku(r) {
@@ -283,19 +344,66 @@ async function birFisOku(r) {
   await kayitYaz(r);
   kuyrukCiz();
   try {
-    const foto = await store.fotoOku(r.id, 'full');
+    const foto = await fotoGetir(r, 'full');
     if (!foto) throw new Error('Fotoğraf bulunamadı.');
-    const { metin, guven } = await cokluOku(foto, Number(D.ayar.psm) || 3);
-    const p = metindenAyristir(metin);
-    r.fis = normalize(p);
-    r.raw = metin;
-    r.ocrGuven = guven;
-    r.ocrNot = p.notlar.join(' ');
+    // 1. geçiş: kırp, perspektifi düzelt, gölgeyi gider, oku (kayıt çoklu fotoğraftan ayrıldıysa kendi bölgesi)
+    const ilk = await ocr.oku(foto, 6, r.bolge || null);
+    if (!r.bolge && ilk.tumu.length > 1) await cokluFisAyir(r, foto, ilk.tumu);
+    let p = metindenAyristir(ilk.metin);
+    let f = normalize(p);
+    let metin = ilk.metin, gecis = 1;
+    // 2. geçiş yalnızca anahtar alan eksikse (gereksiz OCR tekrarı yok)
+    if (okumaEksikleri(f).filter(x => x !== 'receiptNo').length) {
+      const ikinci = await ocr.ikinci(4);
+      const p2 = metindenAyristir(ikinci.metin);
+      f = okumaBirlestir(f, normalize(p2));
+      p = { ...p, notlar: [...p.notlar, ...p2.notlar.filter(n => !p.notlar.includes(n))] };
+      metin += '\n\n--- 2. okuma ---\n' + ikinci.metin;
+      gecis = 2;
+    }
+    ocr.birak();
+    // Çoklu fotoğraftan ayrılan bölge mali fiş değilse (kredi kartı slipi, kesik/yazısız parça) kayıt oluşturmaz
+    if (r.cokluFoto) {
+      const fm = fisMi(metin, f);
+      if (!fm.fis) {
+        await kayitSilFotoKoru(r.id);
+        D.atlananBolge = (D.atlananBolge || 0) + 1;
+        bildir(`Fotoğraftaki bir bölge fiş olarak alınmadı (${fm.neden}).`, 3000);
+        r.silindi = true;
+        return;
+      }
+    }
     if (!metin.trim()) throw new Error('Fotoğrafta yazı bulunamadı. Daha net bir fotoğraf çekin ya da elle girin.');
-    const u = kayitUyarilari(r);
-    r.status = 'kontrol';
-    delete r.approvedAt;
-    if (r.status === 'onaylandi') r.approvedAt = new Date().toISOString();
+    const notlar = [...p.notlar];
+    const bilinen = bilinenUnvan(f.vkn);
+    if (bilinen && bilinen !== f.merchant) { f.merchant = bilinen; notlar.push('Satıcı ünvanı, bu VKN\'nin daha önce onaylanmış ünvanından alındı.'); }
+    r.fis = f;
+    r.raw = metin;
+    r.ocrGuven = ilk.guven;
+    r.ocrTarihGuven = ilk.tarihGuven;
+    r.ocrGecis = gecis;
+    if (r.cokluFoto) notlar.unshift(`Fotoğraftaki ${r.cokluFoto.adet} fişten ${r.cokluFoto.sira}. fiş.`);
+    r.ocrNot = notlar.join(' ');
+    // Kırpılmış ve düzeltilmiş fiş görüntüsü (A4 arşivi ve görüntüleme için; orijinal fotoğraf korunur)
+    if (ilk.kirpildi && ilk.kirpik?.g) {
+      try {
+        await store.fotoParcaYaz(r.id, 'crop', await griJpeg(ilk.kirpik.g, ilk.kirpik.w, ilk.kirpik.h));
+        await store.fotoParcaYaz(r.id, 'thumb', await griJpeg(ilk.kirpik.g, ilk.kirpik.w, ilk.kirpik.h, 160, 0.7));
+        r.hasCrop = true;
+        if (kucukURL.has(r.id)) { URL.revokeObjectURL(kucukURL.get(r.id)); kucukURL.delete(r.id); }
+      } catch { /* kırpık görsel isteğe bağlı */ }
+    }
+    if (otomatikOnaylanabilir(r)) {
+      r.status = 'onaylandi'; r.onayKaynak = 'otomatik'; r.approvedAt = new Date().toISOString();
+    } else {
+      r.status = 'kontrol'; delete r.approvedAt; delete r.onayKaynak;
+      // Uyarı yoksa kullanıcı neden kontrole düştüğünü görebilsin
+      if (!kayitUyarilari(r).length && D.ayar.otomatikOnay !== false) {
+        const neden = (r.ocrTarihGuven ?? 0) < 85 ? 'tarih net okunamadı' : (r.ocrGuven ?? 0) < 70 ? 'fotoğraf net değil'
+          : f.tutarDuzeltildi || f.kvDuzeltildi ? 'bir tutar hesapla düzeltildi' : 'otomatik onay koşulları sağlanmadı';
+        r.ocrNot = (r.ocrNot ? r.ocrNot + ' ' : '') + `Otomatik onaylanmadı: ${neden}. Fişle karşılaştırıp onaylayın.`;
+      }
+    }
   } catch (e) {
     r.status = 'okunamadi';
     r.ocrNot = e.message;
@@ -332,6 +440,7 @@ function filtrelenmis() {
   return D.kayitlar.filter(r => {
     if (mk && r.taxpayerId !== mk) return false;
     if (durum === 'sirada') { if (r.status !== 'bekliyor' && r.status !== 'okunuyor') return false; }
+    else if (durum === 'otomatik') { if (r.status !== 'onaylandi' || r.onayKaynak !== 'otomatik') return false; }
     else if (durum && r.status !== durum) return false;
     if (bas && (!r.fis.date || r.fis.date < bas)) return false;
     if (bit && (!r.fis.date || r.fis.date > bit)) return false;
@@ -374,7 +483,7 @@ function listeCiz() {
       ${r.hasPhoto ? `<img class="kucuk-gorsel" data-k="${r.id}" alt="">` : '<span class="kucuk-gorsel">✍️</span>'}
       <span class="bilgi"><span class="ad">${esc(r.fis.merchant || (r.status === 'okunamadi' ? 'Okunamadı' : r.status === 'kontrol' ? 'Satıcı yok' : 'Okunuyor…'))}</span>
       <span class="alt">${r.fis.date ? tarihTR(r.fis.date) : 'Tarih yok'}${r.fis.receiptNo ? ' · No ' + esc(r.fis.receiptNo) : ''}${D.ayar.aktifMukellef ? '' : ' · ' + esc(mukellefAdi(r.taxpayerId))}</span>
-      <span class="rozet-d d-${r.status}">${DURUM[r.status]}${hs ? ` · ${hs} hata` : ''}</span></span>
+      <span class="rozet-d d-${r.status}">${DURUM[r.status]}${r.onayKaynak === 'otomatik' ? ' · otomatik' : r.onayKaynak === 'gerekce' ? ' · gerekçeli' : ''}${hs ? ` · ${hs} hata` : ''}</span></span>
       <span class="tutar"><b>${TL(r.fis.totalCents)}</b><br><small class="kucuk">KDV ${r.fis.vatCents === null ? '–' : tl(r.fis.vatCents)}</small></span>
     </button></li>`;
   }).join('');
@@ -399,8 +508,10 @@ async function detayAc(id) {
   $('#detay .sayfa-icerik').scrollTop = 0;
   if (r.hasPhoto) {
     try {
-      const b = await store.fotoOku(id, 'full');
+      const b = (r.hasCrop && !D.orijinalGoster ? await store.fotoOku(id, 'crop') : null) || await fotoGetir(r, 'full');
       if (b && D.detayId === id) { detayURL = URL.createObjectURL(b); $('#detayGorsel').src = detayURL; }
+      $('#btnOrijinal').hidden = !r.hasCrop;
+      $('#btnOrijinal').textContent = D.orijinalGoster ? 'Düzeltilmiş görüntüyü göster' : 'Orijinal fotoğrafı göster';
     } catch (e) { bildir(e.message); }
   }
 }
@@ -423,11 +534,12 @@ const kdvHtml = (x = { rate: 20, baseCents: null, vatCents: null }) => `<div cla
 
 function detayDoldur(r) {
   const f = r.fis, F = $('#fisFormu');
-  $('#detayBaslik').textContent = DURUM[r.status] + (r.source === 'manuel' ? ' · elle' : r.ocrGuven !== undefined ? ` · OCR %${r.ocrGuven}` : '');
+  $('#detayBaslik').textContent = DURUM[r.status] + (r.onayKaynak === 'otomatik' ? ' (otomatik)' : r.onayKaynak === 'gerekce' ? ' (gerekçeli)' : '') + (r.source === 'manuel' ? ' · elle' : r.ocrGuven !== undefined ? ` · OCR %${r.ocrGuven}` : '');
   secenekler(F.taxpayerId, r.taxpayerId, 'Seçiniz');
   F.merchant.value = f.merchant; F.date.value = f.date || ''; F.receiptNo.value = f.receiptNo; F.vkn.value = f.vkn;
   F.total.value = f.totalCents === null ? '' : tl(f.totalCents);
   F.vat.value = f.vatCents === null ? '' : tl(f.vatCents);
+  F.kv.value = f.kvCents ? tl(f.kvCents) : '';
   F.payment.value = f.payment; F.expenseAccount.value = r.expenseAccount || ''; F.note.value = r.note || ''; F.raw.value = r.raw || '';
   F.expenseAccount.placeholder = mukellef(r.taxpayerId)?.accounts?.gider || 'Mükellef varsayılanı';
   $('#kdvSatirlari').innerHTML = f.vatLines.map(kdvHtml).join('');
@@ -444,7 +556,7 @@ function formdanFis() {
   const F = $('#fisFormu');
   return normalize({
     merchant: F.merchant.value, date: F.date.value, receiptNo: F.receiptNo.value, vkn: F.vkn.value,
-    total: F.total.value, vat: F.vat.value, payment: F.payment.value,
+    total: F.total.value, vat: F.vat.value, kv: F.kv.value || null, payment: F.payment.value,
     vatLines: $$('#kdvSatirlari .kdv').map(s => ({ rate: s.querySelector('[data-k=rate]').value, base: s.querySelector('[data-k=base]').value, vat: s.querySelector('[data-k=vat]').value })),
   });
 }
@@ -461,7 +573,9 @@ function formDogrula() {
   $('#detayUyari').innerHTML = notlar.join('') + (u.length ? u.map(x => `<div class="u u-${x.seviye}">${esc(x.mesaj)}</div>`).join('')
     : '<div class="u u-tamam">Tüm kontroller geçti. Görselle karşılaştırıp onaylayın.</div>');
   $$('#fisFormu .hatali, #fisFormu .uyarili').forEach(e => e.classList.remove('hatali', 'uyarili'));
-  const harita = { totalCents: 'total', vatCents: 'vat' };
+  const harita = { totalCents: 'total', vatCents: 'vat', kvCents: 'kv' };
+  const ko = konaklamaOrani(g.fis.date);
+  $('#kvBilgi').textContent = g.fis.kvCents ? `· ${g.fis.date ? tarihTR(g.fis.date) : ''} için oran %${ko.oran ?? '?'}` : '';
   for (const x of u) {
     const el = F.elements[harita[x.alan] || x.alan];
     if (el && el.classList) el.classList.add(x.seviye === 'hata' ? 'hatali' : 'uyarili');
@@ -480,12 +594,27 @@ async function detayKaydet(onay) {
   const y = { ...r, taxpayerId: F.taxpayerId.value, fis: formdanFis(), expenseAccount: F.expenseAccount.value.trim(), note: F.note.value.trim(), raw: F.raw.value };
   const u = kayitUyarilari(y);
   if (onay) {
-    if (hataVar(u)) { bildir('Eksik veya hatalı alanları düzeltmeden onaylanamaz.', 4000); return false; }
+    if (hataVar(u)) {
+      if (!gerekceyleOnaylanabilir(u)) { bildir('Hatalı alanları düzeltmeden onaylanamaz: ' + u.find(x => x.seviye === 'hata' && !x.gerekce).mesaj, 5000); return false; }
+      const eksik = u.filter(x => x.seviye === 'hata').map(x => x.mesaj).join(' ');
+      const v = await sor({
+        baslik: 'Gerekçeli onay',
+        mesaj: `${eksik}\nBelgede bu bilgi gerçekten yoksa (ör. otopark makbuzu) gerekçe yazarak onaylayabilirsiniz. Gerekçe kayıtta saklanır.`,
+        alanlar: [{ ad: 'neden', etiket: 'Gerekçe (ör. "Belgede fiş no basılı değil")' }], evet: 'Gerekçeyle onayla',
+        dogrula: v => (v.neden.trim().length < 8 ? 'Lütfen gerekçeyi açıkça yazın.' : ''),
+      });
+      if (!v) return false;
+      y.onayNotu = v.neden.trim();
+      y.onayKaynak = 'gerekce';
+    } else {
+      delete y.onayNotu;
+      y.onayKaynak = 'kullanici';
+    }
     y.status = 'onaylandi';
     y.approvedAt = new Date().toISOString();
   } else if (y.status === 'onaylandi' || y.status === 'okunamadi') {
     y.status = 'kontrol';
-    delete y.approvedAt;
+    delete y.approvedAt; delete y.onayKaynak;
   }
   await kayitYaz(y);
   bildir(onay ? 'Onaylandı.' : 'Kaydedildi.');
@@ -520,7 +649,7 @@ function mukellefAc(id) {
   const m = mukellef(id) || { accounts: {} };
   const F = $('#mukellefFormu');
   F.name.value = m.name || ''; F.vkn.value = m.vkn || ''; F.note.value = m.note || '';
-  for (const k of ['gider', 'kasa', 'kart', 'kdv', 'kdv1', 'kdv10', 'kdv20']) F[k].value = m.accounts?.[k] || '';
+  for (const k of ['gider', 'kasa', 'kart', 'kdv', 'kdv1', 'kdv10', 'kdv20', 'kv']) F[k].value = m.accounts?.[k] || '';
   $('#btnMukellefSil').hidden = !id;
   mVkn();
   $('#mukellefSayfa').hidden = false;
@@ -686,8 +815,8 @@ async function ayarlarCiz() {
   $('#yedekDurum').textContent = D.ayar.sonYedek ? `Son yedek: ${new Date(D.ayar.sonYedek).toLocaleString('tr-TR')}` : 'Henüz yedek alınmadı.';
   const d = sablonDurumu(D.ayar.luca);
   $('#lucaDurum').innerHTML = d.hazir ? '<b class="isaret ok">✓ Şablon onaylı.</b>' : `<b class="isaret yok">Hazır değil.</b> ${esc(d.neden)}`;
-  $('#ocrPsm').value = String(D.ayar.psm || 3);
-  $('#otomatikOnay').checked = false;
+  $('#otomatikOnay').checked = D.ayar.otomatikOnay !== false;
+  $('#otomatikPdf').checked = D.ayar.otomatikPdf !== false;
   const b = await store.depolamaBilgisi();
   $('#depolamaDurum').textContent = `${D.kayitlar.length} fiş, ${D.mukellefler.length} mükellef.` +
     (b.kullanim !== null ? ` Kullanılan alan: ${(b.kullanim / 1048576).toFixed(1)} MB.` : '') +
@@ -706,6 +835,8 @@ function bantlariCiz() {
   if (!store.sifreli() && D.kayitlar.length && !kapali.sifre) b.push(['sifre', 'uyari', 'Veriler şifresiz. Ayarlar → Güvenlik bölümünden şifrelemeyi açmanız önerilir.']);
   const gun = D.ayar.sonYedek ? (Date.now() - Date.parse(D.ayar.sonYedek)) / 864e5 : Infinity;
   if (D.kayitlar.length >= 5 && gun > 7) b.push(['yedek', 'uyari', `${D.ayar.sonYedek ? 'Son yedek ' + Math.floor(gun) + ' gün önce.' : 'Henüz yedek alınmadı.'} <button class="bant-eylem" data-eylem="yedek">Şimdi yedek al</button>`]);
+  if (D.partiPdfDurum) b.push(['pdf', '', esc(D.partiPdfDurum)]);
+  else if (D.partiPdf) b.push(['pdf', '', `Son partinin A4 PDF'i hazır: ${esc(D.partiPdf.bilgi)}. <button class="bant-eylem" data-eylem="pdf">Kaydet / paylaş</button>`]);
   $('#bantlar').innerHTML = b.map(([id, tur, m]) => `<div class="bant ${tur}"><span>${m}</span>${id === 'yedek' ? '' : `<button data-bant="${id}" aria-label="Kapat">×</button>`}</div>`).join('');
 }
 
@@ -722,11 +853,156 @@ function ekran(ad) {
 
 function hepsiniCiz() { mukellefleriCiz(); listeCiz(); kuyrukCiz(); bantlariCiz(); ayarlarCiz(); }
 
-let stream=null, kameraNesil=0, a4Dosya=null;
-function kameraKapat(){kameraNesil++;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('#seriVideo').srcObject=null;$('#seriPanel').hidden=true;$('#aktifMukellef').disabled=false;}
-async function kameraAc(){if(!mukellef(D.ayar.aktifMukellef))return bildir('Önce mükellef seçin.');kameraKapat();const n=kameraNesil;try{const st=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:2560}},audio:false});if(n!==kameraNesil){st.getTracks().forEach(t=>t.stop());return;}stream=st;$('#seriVideo').srcObject=st;$('#seriPanel').hidden=false;$('#aktifMukellef').disabled=true;await $('#seriVideo').play();}catch(e){kameraKapat();bildir('Seri kamera açılamadı. Normal fiş çek seçeneğini kullanın.',5000);}}
-async function kameraCek(){const b=$('#seriCek'),v=$('#seriVideo');if(!stream||!v.videoWidth||b.disabled)return;b.disabled=true;const c=document.createElement('canvas');try{c.width=v.videoWidth;c.height=v.videoHeight;c.getContext('2d').drawImage(v,0,0);const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.95));if(!blob)throw Error('Fotoğraf alınamadı');await dosyalariAl([new File([blob],`fis-${Date.now()}.jpg`,{type:'image/jpeg'})]);}catch(e){bildir(e.message,5000);}finally{c.width=c.height=0;b.disabled=false;}}
-async function a4Hazirla(){const mk=D.ayar.aktifMukellef;if(!mukellef(mk))return bildir('Önce mükellef seçin.');const b=$('#a4Hazirla');b.disabled=true;a4Dosya=null;$('#a4Paylas').hidden=true;try{await almaZinciri;const records=D.kayitlar.filter(r=>r.taxpayerId===mk&&r.hasPhoto);if(!records.length)throw Error('Fotoğraf yok.');const items=[];for(const r of records){const blob=await store.fotoOku(r.id,'full');if(!blob)throw Error('Arşivde eksik fotoğraf var.');const url=URL.createObjectURL(blob);try{const im=new Image();im.src=url;await im.decode();items.push({width:im.naturalWidth,height:im.naturalHeight,bytes:new Uint8Array(await blob.arrayBuffer())});}finally{URL.revokeObjectURL(url);}}const pages=layout(items);a4Dosya=new File([pdf(pages)],'ALPELLO-A4-'+Date.now()+'.pdf',{type:'application/pdf'});$('#a4Bilgi').textContent=`${items.length} fiş · ${pages.length} A4 sayfa hazır. Baskıdan önce okunabilirliği kontrol edin.`;$('#a4Paylas').hidden=false;}catch(e){bildir(e.message,5000);}finally{b.disabled=false;}}
+let stream = null, kameraNesil = 0;
+function kameraKapat() { kameraNesil++; if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; $('#seriVideo').srcObject = null; $('#seriPanel').hidden = true; $('#seriAc').hidden = false; $('#aktifMukellef').disabled = false; }
+let seriSayisi = 0;
+
+/**
+ * Otomatik çekim: video küçük kareler halinde incelenir (yaklaşık 2,5 kare/sn). Fiş algılanır ve köşeleri
+ * ~1,2 sn sabit kalırsa çekilir. Sonraki çekim için sahnenin değişmesi (fişin çekilmesi/değişmesi) beklenir.
+ */
+function otoCekimBaslat(nesil) {
+  const O = window.AlpelloOnisleme;
+  if (!O) return;
+  const c = document.createElement('canvas');
+  let onceki = null, sabit = 0, kilitli = false, kilitKare = null;
+  const adim = async () => {
+    if (nesil !== kameraNesil || !stream) { c.width = c.height = 0; return; }
+    const v = $('#seriVideo');
+    try {
+      if ($('#otoCekim').checked && v.videoWidth && !$('#seriCek').disabled) {
+        const o = 240 / Math.max(v.videoWidth, v.videoHeight);
+        c.width = Math.round(v.videoWidth * o); c.height = Math.round(v.videoHeight * o);
+        const x = c.getContext('2d', { willReadFrequently: true });
+        x.drawImage(v, 0, 0, c.width, c.height);
+        const d = x.getImageData(0, 0, c.width, c.height).data;
+        const g = new Uint8Array(c.width * c.height);
+        for (let i = 0, j = 0; j < g.length; i += 4, j++) g[j] = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8;
+        if (kilitli) {
+          // Önceki çekimden bu yana sahne değişti mi? (ortalama mutlak fark)
+          let fark = 0; for (let i = 0; i < g.length; i += 4) fark += Math.abs(g[i] - kilitKare[i]);
+          if (fark / (g.length / 4) > 18) { kilitli = false; onceki = null; sabit = 0; }
+        } else {
+          const b = O.fisBul(g, c.width, c.height);
+          const q = b && b.tumu.length ? b.tumu.flat(2) : null;
+          const bulundu = q && b.guven !== 'kutu/esik';
+          $('.seri-cerceve').classList.toggle('bulundu', !!bulundu);
+          if (bulundu && onceki && onceki.length === q.length && Math.max(...q.map((z, i) => Math.abs(z - onceki[i]))) < Math.max(c.width, c.height) * 0.03) sabit++;
+          else sabit = 0;
+          onceki = bulundu ? q : null;
+          $('#seriSayac').textContent = !bulundu ? `${seriSayisi} fiş çekildi · fiş aranıyor…` : sabit < 3 ? `${seriSayisi} fiş çekildi · sabit tutun…` : 'Çekiliyor…';
+          if (sabit >= 3) {
+            await kameraCek();
+            kilitli = true; kilitKare = g; sabit = 0;
+          }
+        }
+      }
+    } catch { /* tek kare hatası çekimi durdurmaz */ }
+    setTimeout(adim, 400);
+  };
+  setTimeout(adim, 600);
+}
+async function kameraAc() {
+  if (!mukellef(D.ayar.aktifMukellef)) return bildir('Önce mükellef seçin.');
+  kameraKapat();
+  const n = kameraNesil;
+  try {
+    // Fiş okunabilirliği için mümkün olan en yüksek çözünürlük istenir (tarayıcı desteklediğini verir)
+    const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 3024 }, height: { ideal: 4032 } }, audio: false });
+    if (n !== kameraNesil) { st.getTracks().forEach(t => t.stop()); return; }
+    stream = st;
+    $('#seriVideo').srcObject = st;
+    $('#seriPanel').hidden = false;
+    $('#seriAc').hidden = true;
+    $('#aktifMukellef').disabled = true;
+    seriSayisi = 0;
+    $('#seriSayac').textContent = `${mukellefAdi(D.ayar.aktifMukellef)} · Fişi çerçeveye yerleştirin.`;
+    await $('#seriVideo').play();
+    otoCekimBaslat(n);
+  } catch (e) {
+    kameraKapat();
+    bildir('Kamera açılamadı (izin verilmedi ya da desteklenmiyor). "Fiş çek" düğmesini kullanın.', 6000);
+  }
+}
+async function kameraCek() {
+  const b = $('#seriCek'), v = $('#seriVideo');
+  if (!stream || !v.videoWidth || b.disabled) return;
+  b.disabled = true;
+  const c = document.createElement('canvas');
+  try {
+    c.width = v.videoWidth; c.height = v.videoHeight;
+    c.getContext('2d').drawImage(v, 0, 0);
+    const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.95));
+    if (!blob) throw new Error('Fotoğraf alınamadı.');
+    const f = $('#seriFlas'); f.classList.add('aktif'); setTimeout(() => f.classList.remove('aktif'), 60);
+    seriSayisi++;
+    $('#seriSayac').textContent = `${seriSayisi} fiş çekildi · kaydediliyor ve sırayla okunuyor (${v.videoWidth}×${v.videoHeight})`;
+    await dosyalariAl([new File([blob], `seri-${Date.now()}.jpg`, { type: 'image/jpeg' })]);
+  } catch (e) { bildir(e.message, 5000); } finally { c.width = c.height = 0; b.disabled = false; }
+}
+
+let a4Dosya = null;
+/** A4 PDF: seçilen filtrelerdeki fişler, tarih sırasıyla; görseller tek tek işlenir (bellek sınırlı) */
+/** A4 PDF üretir; kayıtlar tarih sırasıyla, görseller tek tek işlenir (bellek sınırlı) */
+async function a4Uret(kayitlar, sutun, kirpik, ilerleme = () => {}, mk) {
+  const l = kayitlar.filter(r => r.hasPhoto)
+    .sort((x, y) => (x.fis.date || '').localeCompare(y.fis.date || '') || String(x.fis.receiptNo).localeCompare(String(y.fis.receiptNo), 'tr', { numeric: true }));
+  if (!l.length) throw new Error('Fotoğraflı fiş yok.');
+  const pdf = new PdfYazici({ sutun });
+  const pxGenislik = Math.round(pdf.motor.sutunGenislik / 25.4 * 200); // 200 dpi
+  let eksik = 0;
+  for (let i = 0; i < l.length; i++) {
+    const r = l[i];
+    ilerleme(`A4 PDF hazırlanıyor: ${i + 1}/${l.length}`);
+    let blob = kirpik && r.hasCrop ? await store.fotoOku(r.id, 'crop') : null;
+    if (!blob) blob = await fotoGetir(r, 'full');
+    if (!blob) { eksik++; continue; }
+    const parcalar = await pdfParcalari(blob, pxGenislik, pdf.motor);
+    const f = r.fis;
+    pdf.ekle(parcalar, [f.date ? tarihTR(f.date) : 'Tarih yok', f.receiptNo ? 'No ' + f.receiptNo : '', f.totalCents !== null ? tl(f.totalCents) + ' TL' : '', f.merchant].filter(Boolean).join('  '));
+  }
+  const m = mk ? mukellef(mk) : (new Set(l.map(r => r.taxpayerId)).size === 1 ? mukellef(l[0].taxpayerId) : null);
+  const dosya = new File([pdf.bitir()], dosyaAdi('Fis_Arsivi', m, 'pdf'), { type: 'application/pdf' });
+  dosya.bilgi = `${pdf.adet} fiş · ${pdf.sayfaSayisi} A4 sayfa (${(dosya.size / 1048576).toFixed(1)} MB)` + (eksik ? ` · ${eksik} fişin fotoğrafı yok` : '');
+  return dosya;
+}
+
+async function a4Hazirla() {
+  const F = $('#aktarFormu');
+  const b = $('#a4Hazirla');
+  b.disabled = true; a4Dosya = null; $('#a4Paylas').hidden = true;
+  const bilgi = $('#a4Bilgi');
+  try {
+    await almaZinciri;
+    a4Dosya = await a4Uret(aktarKayitlari(), Number(F.sutun.value) || 3, F.gorsel.value === 'crop', m => { bilgi.textContent = m; }, F.taxpayerId.value);
+    bilgi.textContent = a4Dosya.bilgi + ' hazır.';
+    $('#a4Paylas').hidden = false;
+  } catch (e) { bilgi.textContent = ''; bildir(e.message, 5000); } finally { b.disabled = false; }
+}
+
+/** Görseli sütun genişliğine ölçekler, uzunsa parçalar ve her parçayı JPEG'e çevirir */
+async function pdfParcalari(blob, pxGenislik, motor) {
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = new Image();
+    await new Promise((res, rej) => { img.onload = res; img.onerror = () => rej(new Error('Fiş görseli açılamadı.')); img.src = url; });
+    const o = Math.min(1, pxGenislik / img.naturalWidth);
+    const W = Math.round(img.naturalWidth * o), H = Math.round(img.naturalHeight * o);
+    const out = [];
+    for (const p of parcala(W, H, motor.sutunGenislik, motor.enfazlaYukseklik, motor.baslik)) {
+      const c = document.createElement('canvas');
+      c.width = W; c.height = p.sh;
+      const x = c.getContext('2d');
+      x.fillStyle = '#fff'; x.fillRect(0, 0, W, p.sh);
+      x.imageSmoothingQuality = 'high';
+      x.drawImage(img, 0, p.sy / o, img.naturalWidth, p.sh / o, 0, 0, W, p.sh);
+      const j = await new Promise(res => c.toBlob(res, 'image/jpeg', 0.8));
+      c.width = c.height = 0;
+      out.push({ jpeg: new Uint8Array(await j.arrayBuffer()), pw: W, ph: p.sh });
+    }
+    return out;
+  } finally { URL.revokeObjectURL(url); }
+}
 
 // ------------------------------------------------------------------ olaylar
 function bagla() {
@@ -749,6 +1025,7 @@ function bagla() {
   $('#seriAc').addEventListener('click',kameraAc);
   $('#seriKapat').addEventListener('click',kameraKapat);
   $('#seriCek').addEventListener('click',kameraCek);
+  $('#seriVideo').addEventListener('click', kameraCek);
   $('#a4Hazirla').addEventListener('click',a4Hazirla);
   $('#a4Paylas').addEventListener('click',()=>{if(a4Dosya)paylas([a4Dosya]);});
   // fotoğraf alma
@@ -795,20 +1072,22 @@ function bagla() {
 
   // detay
   $('#gorselKutu').addEventListener('click', () => $('#gorselKutu').classList.toggle('buyuk'));
+  $('#btnOrijinal').addEventListener('click', () => { D.orijinalGoster = !D.orijinalGoster; detayAc(D.detayId); });
   $('#fisFormu').addEventListener('input', formDogrula);
   $('#fisFormu').addEventListener('change', formDogrula);
   $('#fisFormu').addEventListener('focusout', e => {
     const el = e.target;
-    if (el.matches('[name=total],[name=vat],[data-k=base],[data-k=vat]') && el.value) { const k = kurus(el.value); if (k !== null) el.value = tl(k); }
+    if (el.matches('[name=total],[name=vat],[name=kv],[data-k=base],[data-k=vat]') && el.value) { const k = kurus(el.value); if (k !== null) el.value = tl(k); }
     if (el.matches('[name=vkn]')) el.value = el.value.replace(/\D/g, '');
   });
   $('#btnKdvEkle').addEventListener('click', () => { $('#kdvSatirlari').insertAdjacentHTML('beforeend', kdvHtml()); formDogrula(); });
   $('#btnKdvTek').addEventListener('click', () => {
     const f = formdanFis();
     if (f.totalCents === null || f.vatCents === null) return bildir('Önce toplam ve KDV tutarını girin.');
-    const r = tekOranBul(f.totalCents, f.vatCents, f.date);
+    const net = f.totalCents - (f.kvCents || 0);
+    const r = tekOranBul(net, f.vatCents, f.date);
     if (r === null) return bildir('Toplam ve KDV tek bir orana uymuyor; satırları elle girin.', 3500);
-    $('#kdvSatirlari').innerHTML = kdvHtml({ rate: r, baseCents: f.totalCents - f.vatCents, vatCents: f.vatCents });
+    $('#kdvSatirlari').innerHTML = kdvHtml({ rate: r, baseCents: net - f.vatCents, vatCents: f.vatCents });
     formDogrula();
   });
   $('#kdvSatirlari').addEventListener('click', e => { if (e.target.closest('.kdv-sil')) { e.target.closest('.kdv').remove(); formDogrula(); } });
@@ -838,8 +1117,7 @@ function bagla() {
   $('#btnFisSil').addEventListener('click', async () => {
     if (!await onayla('Bu fiş ve fotoğrafı kalıcı olarak silinsin mi?', 'Sil')) return;
     const id = D.detayId;
-    await store.kayitSil(id);
-    D.kayitlar = D.kayitlar.filter(r => r.id !== id);
+    await kayitSilFotoKoru(id);
     if (kucukURL.has(id)) { URL.revokeObjectURL(kucukURL.get(id)); kucukURL.delete(id); }
     detayKapat(); bildir('Silindi.');
   });
@@ -865,7 +1143,7 @@ function bagla() {
     if (vkn && !vergiNoGecerli(vkn) && !await onayla('VKN/TCKN kontrol hanesi tutmuyor. Yine de kaydedilsin mi?')) return;
     const eski = mukellef(D.mukellefId);
     const m = { ...(eski || { id: yeniId(), created: new Date().toISOString() }), name, vkn, note: F.note.value.trim(), updated: Date.now(),
-      accounts: Object.fromEntries(['gider', 'kasa', 'kart', 'kdv', 'kdv1', 'kdv10', 'kdv20'].map(k => [k, F[k].value.trim()]).filter(([, v]) => v)) };
+      accounts: Object.fromEntries(['gider', 'kasa', 'kart', 'kdv', 'kdv1', 'kdv10', 'kdv20', 'kv'].map(k => [k, F[k].value.trim()]).filter(([, v]) => v)) };
     await store.yaz('mukellefler', m);
     if (eski) Object.assign(eski, m); else D.mukellefler.push(m);
     D.mukellefler.sort((a, b) => a.name.localeCompare(b.name, 'tr'));
@@ -983,8 +1261,8 @@ function bagla() {
     }
   });
   $('#kilitSuresi').addEventListener('change', e => ayarYaz({ kilitDk: Number(e.target.value) }));
-  $('#ocrPsm').addEventListener('change', e => ayarYaz({ psm: Number(e.target.value) }));
   $('#otomatikOnay').addEventListener('change', e => ayarYaz({ otomatikOnay: e.target.checked }));
+  $('#otomatikPdf').addEventListener('change', e => ayarYaz({ otomatikPdf: e.target.checked }));
   $('#btnOcrHazirla').addEventListener('click', async () => {
     bildir('OCR dosyaları indiriliyor…', 60000);
     try { await ocr.hazirla(); bildir('OCR çevrimdışı kullanıma hazır.'); } catch (er) { bildir('İndirilemedi: ' + er.message, 5000); }
@@ -998,8 +1276,10 @@ function bagla() {
   });
   $('#bantlar').addEventListener('click', async e => {
     const b = e.target.closest('[data-bant]');
+    if (b?.dataset.bant === 'pdf') { D.partiPdf = null; bantlariCiz(); return; }
     if (b) { await ayarYaz({ bantKapali: { ...(D.ayar.bantKapali || {}), [b.dataset.bant]: true } }); bantlariCiz(); }
     if (e.target.closest('[data-eylem=yedek]')) yedekAl();
+    if (e.target.closest('[data-eylem=pdf]') && D.partiPdf) paylas([D.partiPdf]);
   });
 
   // otomatik kilit ve kuyruğu sürdürme
@@ -1021,11 +1301,12 @@ async function baslat() {
   bagla();
   try {
     await store.baslat();
-    D.ayar = { kilitDk: 5, psm: 3, otomatikOnay: false, lucaNo: 1, luca: null, bantKapali: {}, ...(await store.metaOku('ayarlar') || {}) };
+    D.ayar = { kilitDk: 5, psm: 6, lucaNo: 1, luca: null, bantKapali: {}, ...(await store.metaOku('ayarlar') || {}) };
   } catch (e) {
     document.body.insertAdjacentHTML('afterbegin', `<div class="bant hata"><span>Yerel arşiv açılamadı: ${esc(e.message)} Safari'yi gizli sekme dışında açın.</span></div>`);
     return;
   }
+  if (!D.ayar.v05) { D.ayar.otomatikOnay = true; D.ayar.v05 = true; try { await store.metaYaz('ayarlar', D.ayar); } catch {} }
   if (store.kilitli()) {
     kilitEkrani(true);
     store.v01Oku().then(e => { D.v01Var = e.length > 0; });
@@ -1038,7 +1319,7 @@ async function baslat() {
     kuyrukCalistir();
   }
   store.kaliciIste();
-  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('./sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
 
 baslat();

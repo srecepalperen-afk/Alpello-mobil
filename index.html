@@ -53,6 +53,7 @@
       <button class="cip secili" data-durum="">Tümü</button>
       <button class="cip" data-durum="kontrol">Kontrol</button>
       <button class="cip" data-durum="onaylandi">Onaylı</button>
+      <button class="cip" data-durum="otomatik">Otomatik onaylı</button>
       <button class="cip" data-durum="okunamadi">Okunamadı</button>
       <button class="cip" data-durum="sirada">Sırada</button>
     </div>
@@ -71,6 +72,13 @@
   <!-- EKLE -->
   <section id="ekran-ekle" class="ekran">
     <p class="aciklama" id="ekleBilgi"></p>
+    <button class="buyuk-btn birincil tam-btn" id="seriAc">📸<span>Seri fiş çek</span><small>Kamera açık kalır; her dokunuşta fiş kaydedilir ve okunur</small></button>
+    <div id="seriPanel" class="seri" hidden>
+      <div class="seri-vizor"><video id="seriVideo" autoplay muted playsinline></video><div class="seri-cerceve"></div><div id="seriFlas" class="seri-flas"></div></div>
+      <p id="seriSayac" class="kucuk orta" role="status">Fişi çerçeveye yerleştirin.</p>
+      <label class="onay seri-oto"><input type="checkbox" id="otoCekim" checked> Otomatik çek (fiş sabit durunca kendiliğinden çeker)</label>
+      <div class="buton-satir"><button class="btn birincil deklansor" id="seriCek" aria-label="Fotoğraf çek">⬤ Çek</button><button class="btn" id="seriKapat">Bitir</button></div>
+    </div>
     <div class="ekle-grid">
       <div>
         <input id="kamera" class="dosya-gizli" type="file" accept="image/*" capture="environment">
@@ -81,9 +89,6 @@
         <label for="galeri" class="buyuk-btn">🖼️<span>Galeriden toplu seç</span></label>
       </div>
     </div>
-    <button class="btn birincil tam" id="seriAc">Seri fiş çek</button>
-    <div id="seriPanel" hidden><video id="seriVideo" autoplay muted playsinline style="width:100%;max-height:55vh;background:#111"></video><div class="buton-satir"><button class="btn birincil" id="seriCek">Fotoğraf çek</button><button class="btn" id="seriKapat">Bitir</button></div></div>
-    <button class="btn tam" id="a4Hazirla">Seçili mükellefin A4 PDF arşivini hazırla</button><p id="a4Bilgi" class="kucuk" role="status"></p><button class="btn tam" id="a4Paylas" hidden>PDF kaydet / paylaş</button>
     <button class="btn tam" id="btnElle">Elle fiş ekle (fotoğrafsız)</button>
     <p class="kucuk">Seçilen fotoğraflar önce cihaza kaydedilir, sonra sırayla otomatik okunur. Uygulama kapansa bile okunmamış fişler kaybolmaz; yeniden açınca okuma kaldığı yerden sürer. Okuma tamamen telefonda yapılır, internet ve ücretli servis gerekmez.</p>
     <div class="kuyruk-ust">
@@ -134,11 +139,9 @@
       <h2>Fiş okuma (OCR)</h2>
       <p class="kucuk">Ücretsiz Tesseract motoru ve Türkçe dil dosyası bu uygulamayla birlikte gelir (yaklaşık 11 MB). İlk okumada bir kez indirilir, sonra internetsiz çalışır.</p>
       <button class="btn tam" id="btnOcrHazirla">Çevrimdışı kullanım için şimdi indir</button>
-      <label>Sayfa düzeni
-        <select id="ocrPsm"><option value="3">Otomatik (önerilen)</option><option value="4">Tek sütun</option><option value="6">Tek metin bloğu</option></select>
-      </label>
-      <label class="onay"><input type="checkbox" id="otomatikOnay" disabled> Otomatik onay kapalı — fişleri elle kontrol edin</label>
-      <p class="kucuk">Önerilmez: OCR yanlış okuyup tutarlı bir sonuç üretebilir. Onaydan önce görselle karşılaştırın.</p>
+      <label class="onay"><input type="checkbox" id="otomatikOnay"> Güvenilir fişleri otomatik onayla (önerilen)</label>
+      <label class="onay"><input type="checkbox" id="otomatikPdf"> Okuma bitince o partinin A4 PDF'ini otomatik hazırla</label>
+      <p class="kucuk">Yalnızca şu koşulların hepsi sağlanırsa: VKN kontrol hanesi doğru, tarih geçerli, TOPLAM–TOPKDV–KDV oranları kuruşu kuruşuna tutarlı, fiş no var, mükerrer değil, hiçbir uyarı yok. Diğer fişler kontrolünüze sunulur. Otomatik onaylananlar listede "Otomatik" etiketiyle görünür.</p>
     </div>
 
     <div class="kart">
@@ -162,7 +165,7 @@
   <div class="sayfa-ust"><button class="geri" data-kapat>‹ Geri</button><strong id="detayBaslik">Fiş</strong><button class="geri sag" id="btnFisSil">Sil</button></div>
   <div class="sayfa-icerik">
     <div class="gorsel" id="gorselKutu" hidden><img id="detayGorsel" alt="Fiş görseli"></div>
-    <p class="kucuk orta" id="gorselIpucu" hidden>Yakınlaştırmak için görsele dokunun.</p>
+    <p class="kucuk orta" id="gorselIpucu" hidden>Yakınlaştırmak için görsele dokunun. <button type="button" class="btn metin" id="btnOrijinal" hidden>Orijinal fotoğrafı göster</button></p>
     <div id="detayUyari" class="uyarilar"></div>
     <form id="fisFormu" class="form" autocomplete="off" novalidate>
       <label>Mükellef <select name="taxpayerId"></select></label>
@@ -176,6 +179,7 @@
         <label>Toplam (TL) <input name="total" inputmode="decimal" placeholder="0,00"></label>
         <label>Toplam KDV (TL) <input name="vat" inputmode="decimal" placeholder="0,00"></label>
       </div>
+      <label>Konaklama vergisi (TL) <small id="kvBilgi"></small><input name="kv" inputmode="decimal" placeholder="Otel/pansiyon fişinde"></label>
       <fieldset>
         <legend>KDV oranları</legend>
         <div id="kdvSatirlari"></div>
@@ -225,6 +229,7 @@
         <label>KDV %10 <input name="kdv10" placeholder="boşsa üstteki"></label>
         <label>KDV %20 <input name="kdv20" placeholder="boşsa üstteki"></label>
       </div>
+      <label>Konaklama vergisi gideri <input name="kv" placeholder="boşsa gider hesabı"></label>
       <p class="kucuk">Hesap kodları mükellefin hesap planından alınmalıdır; örnek değerler varsayılan değildir.</p>
       <label>Not <input name="note" maxlength="200"></label>
       <button type="submit" class="btn birincil tam">Kaydet</button>
@@ -245,6 +250,14 @@
       <button type="button" class="btn tam" id="btnCsv">CSV (v0.1 uyumlu)</button>
       <button type="button" class="btn tam" id="btnLuca">LUCA aktarım dosyası</button>
       <p id="lucaKapi" class="kucuk"></p>
+      <h3>A4 PDF arşivi</h3>
+      <div class="iki">
+        <label>Sayfa düzeni <select name="sutun"><option value="3">3 sütun (yan yana)</option><option value="2">2 sütun (daha büyük yazı)</option></select></label>
+        <label>Görsel <select name="gorsel"><option value="crop">Kırpılmış ve düzeltilmiş</option><option value="full">Orijinal fotoğraf</option></select></label>
+      </div>
+      <button type="button" class="btn tam" id="a4Hazirla">A4 PDF hazırla</button>
+      <p id="a4Bilgi" class="kucuk" role="status"></p>
+      <button type="button" class="btn birincil tam" id="a4Paylas" hidden>PDF'i kaydet / paylaş</button>
       <div id="lucaRapor" class="uyarilar"></div>
     </form>
   </div>
@@ -301,6 +314,7 @@
 </div>
 
 <div class="bildirim" id="bildirim" role="status" aria-live="polite"></div>
+<script src="./onisleme.js"></script>
 <script type="module" src="./app.js"></script>
 </body>
 </html>

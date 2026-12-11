@@ -161,3 +161,18 @@ details summary { cursor: pointer; color: var(--ana); font-weight: 600; padding:
 .bildirim { position: fixed; left: 50%; bottom: calc(84px + var(--ga)); transform: translate(-50%, 16px); background: rgba(20,30,45,.92); color: #fff; padding: 10px 16px; border-radius: 12px; font-size: 14px; opacity: 0; pointer-events: none; transition: .25s; z-index: 80; max-width: 90vw; text-align: center; }
 .bildirim.goster { opacity: 1; transform: translate(-50%, 0); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+.tam-btn { width: 100%; margin-bottom: 10px; grid-template-columns: auto 1fr; justify-items: start; text-align: left; align-items: center; column-gap: 14px; padding: 16px; }
+.tam-btn span { font-size: 17px; }
+.tam-btn small { grid-column: 2; font-size: 12.5px; font-weight: 400; opacity: .85; }
+.seri { margin-bottom: 12px; }
+.seri-vizor { position: relative; background: #000; border-radius: 14px; overflow: hidden; }
+.seri-vizor video { display: block; width: 100%; max-height: 62vh; object-fit: cover; }
+.seri-cerceve { position: absolute; inset: 6% 14%; border: 2px dashed rgba(255,255,255,.7); border-radius: 8px; pointer-events: none; }
+.seri-flas { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; transition: opacity .25s; }
+.seri-flas.aktif { opacity: .8; transition: none; }
+.deklansor { font-size: 18px; min-height: 56px; }
+.rozet-oto { background: var(--ana-acik); color: var(--ana); }
+
+.seri-oto { margin: 6px 0; }
+.seri-cerceve.bulundu { border-color: #5ee08a; border-style: solid; }

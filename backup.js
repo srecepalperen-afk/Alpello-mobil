@@ -11,8 +11,8 @@ import { parolaAnahtari, sifrele, coz, rastgele, b64, b64coz } from './crypto.js
 const SIHIR = 'ALPELLO-YEDEK-2\n';
 const enc = new TextEncoder();
 const dec = new TextDecoder();
-const TUR = { full: 0, thumb: 1 };
-const TUR_AD = ['full', 'thumb'];
+const TUR = { full: 0, thumb: 1, crop: 2 };
+const TUR_AD = ['full', 'thumb', 'crop'];
 
 const u32 = n => { const b = new Uint8Array(4); new DataView(b.buffer).setUint32(0, n, true); return b; };
 
@@ -63,12 +63,12 @@ export async function yedekOlustur(veri, parola, secenek = {}) {
   await blok(1, enc.encode(JSON.stringify({
     mukellefler: veri.mukellefler,
     kayitlar: veri.kayitlar,
-    fotoAdedi: veri.kayitlar.filter(k => k.hasPhoto).length,
+    fotoAdedi: veri.kayitlar.filter(k => k.hasPhoto && !k.fotoKaynak).length, // çoklu fotoğraftan ayrılanlar kaynağı paylaşır
   })));
   let i = 0;
   for (const k of veri.kayitlar) {
     if (!k.hasPhoto) continue;
-    for (const tur of ['full', 'thumb']) {
+    for (const tur of TUR_AD) {
       const b = await veri.fotoOku(k.id, tur);
       if (!b) continue;
       const id = enc.encode(k.id);

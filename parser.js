@@ -55,7 +55,8 @@ export function tarih(v) {
   return null;
 }
 function gecerliGun(y, a, g) {
-  if (y < 2000 || y > 2099 || a < 1 || a > 12 || g < 1) return false;
+  // Gelecek yıllar OCR hatasıdır ("2026" → "2076"): yanlış tarih yazmak yerine okunamadı sayılır
+  if (y < 2000 || y > new Date().getFullYear() + 1 || a < 1 || a > 12 || g < 1) return false;
   const d = new Date(Date.UTC(y, a - 1, g));
   return d.getUTCMonth() === a - 1 && d.getUTCDate() === g;
 }
@@ -113,6 +114,24 @@ function tutarlar(satir) {
 const sonTutar = s => { const t = tutarlar(s); return t.length ? t[t.length - 1] : null; };
 const sadeceTutar = s => /^[*₺\s]*\d[\d.,\s]*$/.test(s) && tutarlar(s).length > 0;
 
+/**
+ * Satırdaki son tutarın olası değerleri. Fişlerde tutarın önündeki "*" işaretini OCR sık sık "4", "1" ya da "7" okur
+ * ("*250,00" → "4250,00"); işaret okunmadıysa ve tutar bu rakamlardan biriyle başlıyorsa ilk rakamsız değer de adaydır.
+ */
+function tutarAdaylari(satir) {
+  const m = satir.match(/([*#+«“"'₺])?\s?(\d[\d.\s]*[.,]\s?\d{2})\s*[-|)!/.,]*\s*$/);
+  if (!m) return [];
+  const ham = m[2].replace(/\s/g, '');
+  const v = kurus(ham);
+  if (v === null) return [];
+  const a = [v];
+  if (!m[1] && /^[417]/.test(ham)) {
+    const k = kurus(ham.slice(1).replace(/^[.]/, ''));
+    if (k !== null && k > 0) a.push(k);
+  }
+  return a;
+}
+
 // Etiket kalıpları (sade metin üzerinde; OCR'ın 0/O, 1/I karışıklıklarına toleranslı)
 const RE = {
   kdvToplam: /\bT[O0]P\s*\.?\s*K[D0O]V\b|T[O0]PLAM\s*K[D0O]V|K[D0O]V\s*T[O0]PLAM|K[D0O]V\s*TUTARI\s*T[O0]P|^\s*T[O0]PKDV/,
@@ -120,12 +139,20 @@ const RE = {
   toplamDegil: /ARA\s*T[O0]P|K[D0O]V|IND[I1]R[I1]M|ADET|MIKTAR|PARA\s*USTU|ODENEN|NAKIT\s*T[O0]P/,
   vergiEtiket: /V\s*\.?\s*K\s*\.?\s*N|VERG[I1]\s*(N[O0]|K[I1]ML[I1]K|DA[I1]RES[I1])|\bV\s*\.?\s*D\b\.?|T\s*\.?\s*C\s*\.?\s*K\s*\.?\s*N|T\s*\.?\s*C\s*\.?\s*K[I1]ML[I1]K/,
   vergiDegil: /\b(TEL|FAX|FAKS|GSM|Z\s*N[O0]|EK[UÜ]|MERS[I1]S|SAAT|ADET)\b/,
-  fisNo: /(?:^|[^A-Z])(?:F[I1L|!][S5$]|BELGE)\s*(?:N[O0]|NUMARASI|#)\s*[:.]?\s*([0-9OIl|]{1,10})\b/,
+  fisNo: /(?:^|[^A-Z])(?:[FPR][I1L|!][S5$]|BELGE)\s*(?:N[O0]|NUMARASI|#)\s*[:.]?\s*([0-9OIl|]{1,10})\b/,
   banner: /\*{2,}|H[O0]S\s*GELD|TESEKKUR|IY[I1]\s*GUNLER|MAL[I1]\s*DEGER|BILGI\s*FISI|E-?ARS[I1]V|E-?FATURA|SATIS\s*FISI/,
   adres: /\b(CAD|CADDE|SOK|SOKAK|MAH|MAHALLE|BUL|BULVAR|APT|KAT|NO\s*:|D\s*:|PLAZA|SITE)\b|\/\s*[A-Z]+$/,
   sirket: /\b(LTD|STI|A\s*\.?\s*S\s*\.?|AS|TIC|SAN|KOLL|SIRKETI|ANONIM|LIMITED|TICARET|PAZARLAMA|GIDA|MARKET|MAGAZA|AKARYAKIT|PETROL|ECZANE(SI)?|RESTORAN|LOKANTA)\b/,
   oranSatir: /(?:%|&|\bX)\s?(0?1|0?8|10|18|20)\b/,
+  kv: /K[O0]NAKLAMA\s*VERG|K[O0U]NAK\.?\s*VERG|K[O0U]N\.?\s*VERG|K[O0]NAKLAMA\s*V\.?\s*(?:%|\*|$)|\bK\.?\s*VERG[I1]S[I1]\b|^\s*T[O0]P\s*K[O0]?NV\b/,
+  kvToplam: /^\s*T[O0]P\s*K[O0]?NV\b|T[O0]PLAM\s*K[O0]NAKLAMA/,
+  /** Etiketi yalnızca "KDV" olan toplam KDV satırı ("KDV *40,00"); oran içeren satırlar hariç */
+  kdvYalin: /^K[D0O]V\s*[:.]?\s*[*₺]?\s*\d[\d.,\s]*$/,
+  bilgiFisi: /B[I1]LG[I1]\s*F[I1][S5]|E-?\s?ARS[I1]V\s*FATURA/,
 };
+// Ürün satırı: "EKMEK %1 *12,00". OCR "%" işaretini “ ” " ' ° & X 5 96 okuyabilir ya da hiç okumaz.
+const ORAN_KALEM = /(?:^|\s)(?:[%&“”"'°º‰X×sSWw$#@4]|96|5)?\s?(0|0?1|0?8|10|18|20)\s+[([{|]?[*₺×xX“”"']?\s?(\d{1,3}(?:[.\s]\d{3})*[.,]\s?\d{2})\s*$/;
+
 
 /**
  * Ham OCR metninden fiş alanlarını çıkarır.
@@ -135,7 +162,7 @@ export function metindenAyristir(text) {
   const satirlar = String(text || '').split(/\r?\n/).map(s => s.replace(/\s+/g, ' ').trim()).filter(Boolean);
   const S = satirlar.map(sade);
   const notlar = [];
-  const out = { merchant: '', date: null, receiptNo: '', vkn: '', totalCents: null, vatCents: null, vatLines: [], payment: '', notlar };
+  const out = { merchant: '', date: null, receiptNo: '', vkn: '', totalCents: null, vatCents: null, vatLines: [], kvCents: null, kvRate: null, payment: '', notlar };
 
   // Tarih: önce "TARİH" etiketli satır
   const tIdx = S.findIndex(s => /TAR[I1]H/.test(s) && tarih(s));
@@ -186,6 +213,14 @@ export function metindenAyristir(text) {
       if (k !== null) out.vatCents = k;
     }
   }
+  if (out.vatCents === null) {
+    const i = S.findIndex(s => RE.kdvYalin.test(s) || /^K[D0O]V\s*[:.]?$/.test(s));
+    if (i > -1) {
+      const k = sonTutar(satirlar[i]) ?? (S[i + 1] && sadeceTutar(satirlar[i + 1]) ? sonTutar(satirlar[i + 1]) : null);
+      if (k !== null) out.vatCents = k;
+    }
+  }
+  if (RE.bilgiFisi.test(S.join(' '))) out.bilgiFisi = true;
   const toplamAday = [];
   for (let i = 0; i < S.length; i++) {
     if (RE.toplam.test(S[i]) && !RE.toplamDegil.test(S[i])) {
@@ -203,6 +238,91 @@ export function metindenAyristir(text) {
     }
   }
 
+  // Konaklama vergisi: KDV hariç bedel üzerinden ayrı hesaplanır, KDV matrahına girmez; genel toplama dahildir
+  const kvTopIdx = S.findIndex(s => RE.kvToplam.test(s));
+  for (let i = 0; i < S.length; i++) {
+    if (!RE.kv.test(S[i])) continue;
+    if (kvTopIdx > -1 && i !== kvTopIdx) continue; // "TOPKNV" varsa ürün bölümündeki vergi satırı tekrar sayılmaz
+    const temiz = satirlar[i].replace(/(?:%|&)\s?\d{1,2}\b/, '');
+    const k = sonTutar(temiz) ?? (S[i + 1] && sadeceTutar(satirlar[i + 1]) ? sonTutar(satirlar[i + 1]) : null);
+    if (k === null) continue;
+    out.kvCents = (out.kvCents || 0) + k;
+    const m = S[i].match(/(?:%|&)\s?(\d)\b/);
+    if (m) out.kvRate = Number(m[1]);
+  }
+  if (out.kvCents !== null) {
+    notlar.push('Konaklama vergisi satırı bulundu.');
+    // KV = (Toplam − KDV) × oran / (100 + oran). OCR değeri bu hesaba birkaç kuruş yakınsa rakam okuma hatası sayılır.
+    const { oran, kesin } = konaklamaOrani(out.date);
+    const brutHaric = out.totalCents !== null && out.vatCents !== null ? out.totalCents - out.vatCents : null;
+    const ima = brutHaric === null ? null : [1, 2].find(r => Math.abs(Math.round(brutHaric * r / (100 + r)) - out.kvCents) <= 1);
+    if (ima) out.kvRate ||= ima;
+    else if (oran && kesin && brutHaric !== null) {
+      const hesap = Math.round(brutHaric * oran / (100 + oran));
+      const fark = Math.abs(hesap - out.kvCents);
+      // Aynı uzunlukta ve en fazla 2 rakamı farklıysa da OCR rakam hatası sayılır (ör. 120,00 → 126,06)
+      const a1 = String(hesap), a2 = String(out.kvCents);
+      const rakamFarki = a1.length === a2.length ? [...a1].filter((c, i) => c !== a2[i]).length : 99;
+      if (fark > 0 && (fark <= Math.max(10, Math.round(hesap * 0.005)) || rakamFarki <= 2)) {
+        notlar.push(`Konaklama vergisi ${tl(out.kvCents)} okundu, toplam ve KDV'den %${oran} ile ${tl(hesap)} hesaplandı.`);
+        out.kvCents = hesap;
+        out.kvDuzeltildi = true; // otomatik onaylanmaz; kullanıcı görür
+      }
+    }
+  }
+  // Tutar oylaması: toplam fişte birkaç kez yazılır (ürün satırı, ARATOPLAM, TOPLAM, NAKİT/KART) ve KDV ona kuruşu kuruşuna uyar.
+  // Okunan toplam bu satırların çoğunluğuyla ve KDV ile tutmuyorsa çoğunluğun değeri alınır. Konaklama vergili fişte yapılmaz.
+  if (out.kvCents === null) {
+    const roller = { toplam: [], ara: [], odeme: [], kalem: [] }, kdvAday = new Set();
+    const kalemSatir = [];
+    for (let i = 0; i < S.length; i++) {
+      const s = S[i], a = tutarAdaylari(satirlar[i]);
+      if (!a.length) continue;
+      if (RE.kdvToplam.test(s) || RE.kdvYalin.test(s)) a.forEach(x => kdvAday.add(x));
+      else if (/ARA\s*T[O0]P/.test(s)) roller.ara.push(a);
+      else if (RE.toplam.test(s) && !RE.toplamDegil.test(s)) roller.toplam.push(a);
+      else if (/NAK[I1]T|KRED[I1]|KART/.test(s) && !/PARA\s*USTU/.test(s)) roller.odeme.push(a);
+      else if (ORAN_KALEM.test(satirlar[i].replace(/\s*[|!)\-]+\s*$/, '')) || /\s[%&\/7]?\s?[0-9]?(?:10|20|01|1)\s+\S*\d+[.,]\d{2}\W*$/.test(satirlar[i])) kalemSatir.push(a);
+    }
+    if (kalemSatir.length === 1) roller.kalem.push(kalemSatir[0]);
+    const oranlar = [1, 10, 20, 8, 18];
+    const kdvUyar = t => [...kdvAday].find(v => oranlar.some(r => Math.round(t * r / (100 + r)) === v));
+    const adaylar = new Set([...roller.toplam, ...roller.odeme, ...roller.ara, ...roller.kalem].flat());
+    const puanla = t => {
+      const destek = Object.values(roller).filter(l => l.some(a => a.includes(t))).length;
+      return { t, destek, kdv: kdvUyar(t), puan: destek + (kdvUyar(t) !== undefined ? 2 : 0) };
+    };
+    const sirali = [...adaylar].map(puanla).sort((x, y) => y.puan - x.puan);
+    const enIyi = sirali[0], mevcut = out.totalCents !== null ? puanla(out.totalCents) : { puan: 0, destek: 0 };
+    if (enIyi && enIyi.kdv !== undefined && enIyi.destek >= 2 && enIyi.puan > mevcut.puan && (sirali[1]?.puan ?? 0) < enIyi.puan) {
+      if (enIyi.t !== out.totalCents || enIyi.kdv !== out.vatCents) {
+        notlar.push(`Tutarlar ${enIyi.destek} satırın çoğunluğu ve KDV ile belirlendi: toplam ${tl(enIyi.t)}, KDV ${tl(enIyi.kdv)}` +
+          (out.totalCents !== null && out.totalCents !== enIyi.t ? ` (okunan toplam ${tl(out.totalCents)})` : '') +
+          (out.vatCents !== null && out.vatCents !== enIyi.kdv ? ` (okunan KDV ${tl(out.vatCents)})` : '') + '.');
+        if (enIyi.destek < 3) out.tutarDuzeltildi = true; // az destekli düzeltme otomatik onaylanmaz
+      }
+      out.totalCents = enIyi.t; out.vatCents = enIyi.kdv;
+    } else if (out.totalCents !== null && mevcut.destek >= 2) {
+      // Toplam çoğunlukla doğrulandı; KDV okuması ("*22,73" → "422,73") ya da tek rakamı yanlış ("22,79") ise düzeltilir
+      const v = kdvUyar(out.totalCents);
+      if (v !== undefined && v !== out.vatCents) {
+        notlar.push(`KDV ${out.vatCents === null ? 'okunamadı' : tl(out.vatCents) + ' okundu'}; toplamla tutan ${tl(v)} alındı.`);
+        out.vatCents = v;
+        if (mevcut.destek < 3) out.tutarDuzeltildi = true;
+      } else if (v === undefined && out.vatCents !== null && mevcut.destek >= 3) {
+        const tek = oranlar.map(r => Math.round(out.totalCents * r / (100 + r)))
+          .filter(c => { const a1 = String(c), a2 = String(out.vatCents); return a1.length === a2.length && [...a1].filter((x, i) => x !== a2[i]).length === 1; });
+        if (tek.length === 1) {
+          notlar.push(`KDV ${tl(out.vatCents)} okundu; toplamla tutan ${tl(tek[0])} alındı (bir rakam farklı).`);
+          out.vatCents = tek[0]; out.tutarDuzeltildi = true;
+        }
+      }
+    }
+  }
+
+  /** KDV dahil mal/hizmet toplamı: genel toplamdan konaklama vergisi düşülür */
+  const net = out.totalCents === null ? null : out.totalCents - (out.kvCents || 0);
+
   // Oran bazında KDV: 1) açık KDV satırları ("KDV %20 *x", "%20 KDV *x", "KDV MATRAHI %20 *x").
   //    OCR "%" işaretini sık sık "5", "96", "&" ya da hiç okumaz: "KDV 510 *5,00" = "KDV %10 *5,00".
   //    Böyle okunan oran, aşağıdaki matrah × oran ve toplam kontrolleriyle ayrıca doğrulanır.
@@ -210,7 +330,7 @@ export function metindenAyristir(text) {
   for (let i = 0; i < S.length; i++) {
     const s = S[i];
     if (!/K[D0O]V/.test(s) || RE.kdvToplam.test(s)) continue;
-    const m = s.match(/(?:%|&)\s?(\d{1,2})\b|\b(\d{1,2})\s?%/)
+    const m = s.match(/(?:[%&“”"°º])\s?(\d{1,2})\b|\b(\d{1,2})\s?%/)
       || s.match(/K[D0O]V(?:\s*MATRAH[I1]?)?\s*[(:]?\s*(?:96|5|9)?(0?1|0?8|10|18|20)\b(?![.,]\d)/);
     if (!m) continue;
     const oran = Number(m[1] ?? m[2]);
@@ -228,13 +348,22 @@ export function metindenAyristir(text) {
     // 2) Ürün satırlarındaki oranlardan hesaplama ("EKMEK %01 *10,00"); yalnızca TOPKDV ile tutarsa kabul edilir.
     //    OCR'ın "%" işaretini "&", "5", "96" okuması ya da hiç okumaması da hesaba katılır.
     const brut = {};
+    // Ürün bölgesi: fiş no / tarih satırından TOPKDV'ye kadar. Oranı okunamayan ürün satırı varsa
+    // oran kümesi eksik olabilir; o durumda TOPLAM/TOPKDV'den çıkarım yapılmaz (yanlış dağılım üretmemek için).
+    const basla = Math.max(S.findIndex(s => RE.fisNo.test(s)), S.findIndex(s => tarih(s) && /SAAT|TAR[I1]H|\d{2}[.:]\d{2}\s*$/.test(s)));
+    const bitis = S.findIndex(s => RE.kdvToplam.test(s) || RE.kdvYalin.test(s));
+    let taninmayan = 0;
     for (let i = 0; i < S.length; i++) {
       const s = S[i];
-      if (RE.kdvToplam.test(s) || RE.toplam.test(s) || /K[D0O]V|NAKIT|KART|PARA\s*USTU/.test(s)) continue;
-      const m = satirlar[i].match(/(?:^|\s)(?:%|&|X|96|5)?\s?(0?1|0?8|10|18|20)\s+[*₺]\s?(\d{1,3}(?:[.\s]\d{3})*[.,]\d{2})\s*$/);
-      if (!m) continue;
+      if (RE.kdvToplam.test(s) || RE.toplam.test(s) || RE.kv.test(s) || /K[D0O]V|NAKIT|KART|PARA\s*USTU/.test(s)) continue;
+      const m = satirlar[i].replace(/\s*[|!]+\s*$/, '').replace(/(\s)[X%&][Il](?=\s)/, '$1%1').match(ORAN_KALEM);
+      if (!m) {
+        const urunBolgesi = i > basla && (bitis < 0 || i < bitis);
+        if (urunBolgesi && /[*“”"'₺]\s?\d[\d.,\s]*\d\s*$/.test(satirlar[i]) && !/\bX\b|\bLT\b.*\bX\b|ADET|KG\s*X/.test(s)) taninmayan++;
+        continue;
+      }
       const oran = Number(m[1]);
-      const k = kurus(m[2]);
+      const k = kurus(m[2].replace(/([.,])\s(\d{2})$/, '$1$2'));
       if (k === null || k <= 0) continue;
       brut[oran] = (brut[oran] || 0) + k;
     }
@@ -243,47 +372,103 @@ export function metindenAyristir(text) {
       const kdv = Math.round(b * r / (100 + r));
       return { rate: r, baseCents: b - kdv, vatCents: kdv };
     }).sort((a, b) => a.rate - b.rate);
+    if (Object.keys(brut).length > 1 || (taninmayan && Object.keys(brut).length)) out._cokOranIpucu = true;
+    if (Object.keys(brut).length === 1) out._tekTanınan = Number(Object.keys(brut)[0]);
+    if (taninmayan) notlar.push(`${taninmayan} ürün satırının KDV oranı okunamadı.`);
     if (hesap.length && out.vatCents !== null) {
       const fark = Math.abs(hesap.reduce((a, x) => a + x.vatCents, 0) - out.vatCents);
-      if (fark <= hesap.length + 1) {
+      const brutToplam = hesap.reduce((a, x) => a + x.baseCents + x.vatCents, 0);
+      const toplamTutar = net === null || Math.abs(brutToplam - net) <= hesap.length * 2;
+      if (fark <= hesap.length + 1 && toplamTutar) {
         // Kuruş yuvarlama farkını en yüksek orana yansıt
         const son = hesap[hesap.length - 1];
         const d = out.vatCents - hesap.reduce((a, x) => a + x.vatCents, 0);
         son.vatCents += d; son.baseCents -= d;
         out.vatLines = hesap;
         notlar.push('KDV oran dağılımı ürün satırlarından hesaplandı.');
+      } else if (net !== null && taninmayan === 0) {
+        // Ürün satırlarından biri eksik/yanlış okunmuş olabilir: oranlar biliniyor, TOPLAM ve TOPKDV'den çöz
+        const cozum = hesap.length === 2 ? ikiOranCoz(hesap[0].rate, hesap[1].rate, net, out.vatCents)
+          : birOranTamamla(Object.fromEntries(hesap.map(x => [x.rate, x.baseCents + x.vatCents])), net, out.vatCents);
+        if (cozum) { out.vatLines = cozum; notlar.push('KDV oran dağılımı TOPLAM ve TOPKDV\'den hesaplandı (bir ürün satırı okunamadı).'); }
       }
     }
   }
-  // 3) Tek oran çıkarımı: KDV / matrah oranı bilinen bir orana denk geliyorsa
-  if (!out.vatLines.length && out.vatCents > 0 && out.totalCents > out.vatCents) {
-    const tek = tekOranBul(out.totalCents, out.vatCents);
+  // KDV'siz fiş: TOPKDV açıkça 0,00 okunduysa (okunamayan KDV'den ayrı tutulur)
+  if (!out.vatLines.length && out.vatCents === 0 && net > 0) {
+    out.vatLines = [{ rate: 0, baseCents: net, vatCents: 0 }];
+    notlar.push('TOPKDV 0,00: KDV\'siz fiş.');
+  }
+  // 3) Tek oran çıkarımı: KDV / matrah oranı bilinen bir orana denk geliyorsa.
+  //    Okunan ürün oranları tek bir orandaysa ve toplam bu orana kuruşu kuruşuna uyuyorsa okunamayan satırlar da o orandadır.
+  if (!out.vatLines.length && out._tekTanınan !== undefined && out.vatCents > 0 && net > out.vatCents
+      && Math.round(net * out._tekTanınan / (100 + out._tekTanınan)) === out.vatCents) {
+    out.vatLines = [{ rate: out._tekTanınan, baseCents: net - out.vatCents, vatCents: out.vatCents }];
+    notlar.push(`Okunan ürün oranları %${out._tekTanınan}; toplam ve KDV bu orana kuruşu kuruşuna uyuyor.`);
+  }
+  if (!out.vatLines.length && out.vatCents > 0 && net > out.vatCents && !out._cokOranIpucu) {
+    const tek = tekOranBul(net, out.vatCents);
     if (tek !== null) {
-      out.vatLines = [{ rate: tek, baseCents: out.totalCents - out.vatCents, vatCents: out.vatCents }];
+      out.vatLines = [{ rate: tek, baseCents: net - out.vatCents, vatCents: out.vatCents }];
       notlar.push(`KDV oranı %${tek} olarak toplamdan çıkarıldı.`);
     }
   }
   // Matrahı yazmayan açık satırlar için matrah hesapla (tek oranlı fişte toplam − KDV kesin değerdir)
-  if (out.vatLines.length === 1 && out.vatLines[0].baseCents === null && out.totalCents !== null && out.vatCents !== null) {
-    out.vatLines[0].baseCents = out.totalCents - out.vatCents;
+  if (out.vatLines.length === 1 && out.vatLines[0].baseCents === null && net !== null && out.vatCents !== null) {
+    out.vatLines[0].baseCents = net - out.vatCents;
   }
   for (const x of out.vatLines) if (x.baseCents === null && x.rate > 0) x.baseCents = Math.round(x.vatCents * 100 / x.rate);
 
+  if (!out.vatLines.length && out._cokOranIpucu && out.vatCents > 0) out.oranBelirsiz = true;
+  delete out._cokOranIpucu; delete out._tekTanınan;
   const tum = S.join(' ');
   if (/KRED[I1]\s*KART|BANKA\s*KART|\bKART\b|POS|TEMASSIZ/.test(tum)) out.payment = 'kart';
   else if (/NAKIT/.test(tum)) out.payment = 'nakit';
   return out;
 }
 
+/**
+ * İki KDV oranı biliniyorsa brüt tutarları kesin çözer:  G1 + G2 = T,  G1·r1/(100+r1) + G2·r2/(100+r2) = V
+ * Sonuç negatif ya da yuvarlamayla tutarsızsa null döner (uydurma yapılmaz).
+ */
+export function ikiOranCoz(r1, r2, T, V) {
+  const a = r1 / (100 + r1), b = r2 / (100 + r2);
+  if (Math.abs(a - b) < 1e-9) return null;
+  const G2 = Math.round((V - a * T) / (b - a)), G1 = T - G2;
+  if (G1 <= 0 || G2 <= 0) return null;
+  const v1 = Math.round(G1 * a), v2 = V - v1;
+  if (Math.abs(v2 - Math.round(G2 * b)) > 1 || v2 < 0) return null;
+  return [{ rate: r1, baseCents: G1 - v1, vatCents: v1 }, { rate: r2, baseCents: G2 - v2, vatCents: v2 }].sort((x, y) => x.rate - y.rate);
+}
+
+/**
+ * Çok oranlı fişte tek bir oranın brüt toplamı yanlışsa: o oran TOPLAM'dan geriye hesaplanır ve TOPKDV ile sınanır.
+ * Yalnızca tek bir tutarlı çözüm varsa sonuç döner; birden fazla olasılık varsa null (tahmin yapılmaz).
+ */
+export function birOranTamamla(brut, T, V) {
+  const oranlar = Object.keys(brut).map(Number);
+  if (oranlar.length < 2) return null;
+  const adaylar = [];
+  for (const bilinmeyen of oranlar) {
+    const g = { ...brut };
+    g[bilinmeyen] = T - oranlar.filter(r => r !== bilinmeyen).reduce((a, r) => a + brut[r], 0);
+    if (g[bilinmeyen] <= 0) continue;
+    const satir = oranlar.map(r => { const k = Math.round(g[r] * r / (100 + r)); return { rate: r, baseCents: g[r] - k, vatCents: k }; });
+    const fark = V - satir.reduce((a, x) => a + x.vatCents, 0);
+    if (Math.abs(fark) <= oranlar.length) { const son = satir.sort((a, b) => a.rate - b.rate)[satir.length - 1]; son.vatCents += fark; son.baseCents -= fark; adaylar.push(satir); }
+  }
+  return adaylar.length === 1 ? adaylar[0] : null;
+}
+
 /** Toplam ve KDV'den tek bir KDV oranı çıkarılabiliyorsa onu döndürür */
-export function tekOranBul(totalCents, vatCents, tarihIso) {
+export function tekOranBul(totalCents, vatCents, tarihIso, tolerans = 2) {
   const matrah = totalCents - vatCents;
   if (matrah <= 0 || vatCents <= 0) return null;
   let adaylar = [1, 10, 20, 8, 18];
   if (tarihIso && tarihIso >= ORAN_DEGISIM_TARIHI) adaylar = [1, 10, 20];
   for (const r of adaylar) {
     const beklenen = Math.round(totalCents * r / (100 + r));
-    if (Math.abs(beklenen - vatCents) <= 2) return r;
+    if (Math.abs(beklenen - vatCents) <= tolerans) return r;
   }
   return null;
 }
@@ -301,16 +486,29 @@ export function normalize(r = {}) {
     .filter(x => x.rate !== null || x.vatCents !== null || x.baseCents !== null);
   const sayi = v => (typeof v === 'number' ? v : kurus(v));
   const p = String(r.payment || '').toLowerCase();
-  return {
+  const f = {
     merchant: String(r.merchant || '').trim().slice(0, 180),
     date: tarih(r.date) || null,
     receiptNo: String(r.receiptNo ?? '').trim().slice(0, 50),
     vkn: String(r.vkn || '').replace(/\D/g, ''),
     totalCents: sayi(r.totalCents ?? r.total),
     vatCents: sayi(r.vatCents ?? r.vat),
+    kvCents: sayi(r.kvCents ?? r.kv ?? null),
+    kvRate: r.kvRate === null || r.kvRate === undefined || r.kvRate === '' ? null : Number(r.kvRate),
     vatLines,
     payment: p.includes('kart') ? 'kart' : p.includes('nakit') ? 'nakit' : '',
   };
+  // Oran satırı yoksa ve KDV/toplam tek bir orana kuruşu kuruşuna uyuyorsa dağılım otomatik hesaplanır
+  if (r.oranBelirsiz && !f.vatLines.length) f.oranBelirsiz = true;
+  if (r.kvDuzeltildi) f.kvDuzeltildi = true;
+  if (r.bilgiFisi) f.bilgiFisi = true;
+  if (r.tutarDuzeltildi) f.tutarDuzeltildi = true;
+  const netT = f.totalCents === null ? null : f.totalCents - (f.kvCents || 0);
+  if (!f.vatLines.length && f.vatCents > 0 && netT > f.vatCents && !f.oranBelirsiz) {
+    const r = tekOranBul(netT, f.vatCents, f.date, 1);
+    if (r !== null) f.vatLines = [{ rate: r, baseCents: netT - f.vatCents, vatCents: f.vatCents }];
+  }
+  return f;
 }
 
 /**
@@ -319,7 +517,7 @@ export function normalize(r = {}) {
  */
 export function dogrula(f, { bugunIso = bugun() } = {}) {
   const u = [];
-  const e = (alan, seviye, mesaj) => u.push({ alan, seviye, mesaj });
+  const e = (alan, seviye, mesaj, gerekce) => u.push(gerekce ? { alan, seviye, mesaj, gerekce: true } : { alan, seviye, mesaj });
 
   if (!f.merchant) e('merchant', 'hata', 'Satıcı adı boş.');
   if (!f.date) e('date', 'hata', 'Tarih okunamadı.');
@@ -328,9 +526,10 @@ export function dogrula(f, { bugunIso = bugun() } = {}) {
     const [y, a, g] = bugunIso.split('-').map(Number);
     if (f.date < iso(y - 2, a, Math.min(g, 28))) e('date', 'uyari', 'Fiş 2 yıldan eski.');
   }
-  if (!f.receiptNo) e('receiptNo', 'hata', 'Fiş numarası yok.');
+  // Belgede gerçekten bulunmayabilir (otopark makbuzu, bazı gider belgeleri): gerekçe yazılarak onaylanabilir
+  if (!f.receiptNo) e('receiptNo', 'hata', 'Fiş numarası yok.', true);
 
-  if (!f.vkn) e('vkn', 'hata', 'Satıcı VKN/TCKN yok.');
+  if (!f.vkn) e('vkn', 'hata', 'Satıcı VKN/TCKN yok.', true);
   else if (f.vkn.length !== 10 && f.vkn.length !== 11) e('vkn', 'hata', 'VKN 10, TCKN 11 haneli olmalı.');
   else if (!vergiNoGecerli(f.vkn)) e('vkn', 'hata', f.vkn.length === 10 ? 'VKN kontrol hanesi tutmuyor; rakamları fişle karşılaştırın.' : 'TCKN geçersiz; rakamları fişle karşılaştırın.');
 
@@ -340,8 +539,29 @@ export function dogrula(f, { bugunIso = bugun() } = {}) {
   if (f.vatCents === null) e('vatCents', 'hata', 'KDV tutarı yok.');
   else if (f.vatCents < 0) e('vatCents', 'hata', 'KDV negatif olamaz.');
   else if (f.totalCents > 0) {
-    if (f.vatCents >= f.totalCents) e('vatCents', 'hata', 'KDV, toplamdan küçük olmalı.');
-    else if (f.vatCents * 120 > f.totalCents * 20 + 120) e('vatCents', 'hata', 'KDV, %20 oranının üzerinde çıkıyor.');
+    const net = f.totalCents - (f.kvCents || 0);
+    if (f.vatCents >= net) e('vatCents', 'hata', 'KDV, toplamdan küçük olmalı.');
+    else if (f.vatCents * 120 > net * 20 + 120) e('vatCents', 'hata', 'KDV, %20 oranının üzerinde çıkıyor.');
+  }
+
+  // Konaklama vergisi: KDV hariç bedel × oran; KDV matrahına girmez
+  if (f.kvCents !== null && f.kvCents !== undefined) {
+    if (f.kvCents < 0) e('kvCents', 'hata', 'Konaklama vergisi negatif olamaz.');
+    else if (f.kvCents > 0 && f.totalCents !== null && f.vatCents !== null) {
+      const kdvHaric = f.totalCents - f.vatCents - f.kvCents;
+      const { oran, kesin } = konaklamaOrani(f.date);
+      if (oran === null) e('kvCents', 'uyari', 'Konaklama vergisi oranı için fiş tarihi gerekli.');
+      else if (oran === 0) e('kvCents', 'hata', 'Konaklama vergisi 01.01.2023 öncesi fişte olamaz.');
+      else {
+        const beklenen = Math.round(kdvHaric * oran / 100);
+        const belgeOrani = [1, 2].find(r => Math.abs(Math.round(kdvHaric * r / 100) - f.kvCents) <= 2);
+        if (belgeOrani && belgeOrani !== oran) e('kvCents', 'uyari', `Belgede %${belgeOrani} konaklama vergisi hesaplanmış; ${tarihTR(f.date)} tarihinde yürürlükteki oran %${oran}. Gider kaydı belgedeki tutarla yapılır; düzenleyiciyle kontrol edin.`);
+        else if (f.kvCents > beklenen + 2) e('kvCents', 'hata', `Konaklama vergisi, KDV hariç bedelin %${oran}'inden (${tl(beklenen)}) büyük.`);
+        else if (f.kvCents < beklenen - 2) e('kvCents', 'uyari', `Konaklama vergisi beklenenden (${tl(beklenen)}) düşük; bedelin bir kısmı vergi dışı olabilir, kontrol edin.`);
+        if (f.kvRate && f.kvRate !== oran && !belgeOrani) e('kvCents', 'uyari', `Fişte %${f.kvRate} yazıyor; ${tarihTR(f.date)} için oran %${oran}.`);
+        if (!kesin) e('kvCents', 'uyari', `${f.date.slice(0, 4)} için konaklama vergisi oranını güncel mevzuattan kontrol edin.`);
+      }
+    }
   }
 
   const L = f.vatLines || [];
@@ -361,15 +581,62 @@ export function dogrula(f, { bugunIso = bugun() } = {}) {
     if (Math.abs(t - f.vatCents) > 1) e('vatLines', 'hata', `Oran satırlarının KDV toplamı (${tl(t)}) KDV toplamına (${tl(f.vatCents)}) eşit değil.`);
   }
   if (L.length && f.totalCents !== null && L.every(x => x.vatCents !== null && x.baseCents !== null)) {
-    const t = L.reduce((a, x) => a + x.vatCents + x.baseCents, 0);
-    if (Math.abs(t - f.totalCents) > L.length * 2) e('vatLines', 'hata', 'Matrah + KDV satırları genel toplamı tutmuyor.');
+    const t = L.reduce((a, x) => a + x.vatCents + x.baseCents, 0) + (f.kvCents || 0);
+    if (Math.abs(t - f.totalCents) > L.length * 2) e('vatLines', 'hata', 'Matrah + KDV' + (f.kvCents ? ' + konaklama vergisi' : '') + ' genel toplamı tutmuyor.');
   }
-  if (!L.length && f.vatCents !== null) e('vatLines', 'hata', 'KDV oran dağılımı (%1/%10/%20) girilmedi.');
+  // Tek oranlı fişte KDV, toplamdan kuruşu kuruşuna hesaplanır; fark TOPLAM ya da KDV'nin son rakamlarının yanlış okunduğunu gösterir
+  if (L.length === 1 && L[0].rate > 0 && f.totalCents > 0 && f.vatCents > 0) {
+    const net = f.totalCents - (f.kvCents || 0), r = L[0].rate;
+    const fark = Math.round(net * r / (100 + r)) - f.vatCents;
+    if (fark !== 0 && Math.abs(fark) <= 3) e('totalCents', 'uyari', `Toplam ve KDV %${r} oranıyla ${Math.abs(fark)} kuruş tutmuyor; toplamın ve KDV'nin son rakamlarını fişle karşılaştırın.`);
+  }
+  if (f.bilgiFisi) e('merchant', 'uyari', 'Bu bir bilgi fişi: gider belgesi e-Arşiv faturadır. Faturanın ayrıca alındığını kontrol edin.');
+  // KDV 0,00 ise fiş KDV'siz kabul edilir (oran satırı gerekmez); KDV okunamadıysa yukarıda "KDV tutarı yok" hatası verilir
+  if (!L.length && f.vatCents > 0) e('vatLines', 'hata', 'KDV oran dağılımı (%1/%10/%20) girilmedi.');
   return u;
 }
 
+/**
+ * Otomatik onay kararı (uygulama ve ölçüm araçları aynı kuralı kullanır). Hepsi gerekir:
+ *  - doğrulamada hiç hata ve uyarı yok
+ *  - sayfanın OCR güveni ≥ 70 ve tarih kelimesinin OCR güveni ≥ 85 (tarih hesapla doğrulanamayan tek alan)
+ *  - hiçbir değer hesapla onarılmamış ya da az destekle oylanmamış
+ * Gerçek fiş fotoğraflarında (Aralık 2026, 37 fiş) yanlış tarihli 2 fiş yalnızca tarih güveniyle ayırt edilebildi.
+ */
+export function otomatikOnay(f, uyarilar, { guven = 0, tarihGuven = null } = {}) {
+  if (uyarilar.length) return false;
+  if ((guven ?? 0) < 70) return false;
+  if (tarihGuven === null || tarihGuven === undefined || tarihGuven < 85) return false;
+  if (f.kvDuzeltildi || f.tutarDuzeltildi) return false;
+  return true;
+}
+
+/** Hataların tamamı gerekçeyle aşılabilir türdense (fiş no / VKN belgede yok) true */
+export const gerekceyleOnaylanabilir = u => u.some(x => x.seviye === 'hata') && u.filter(x => x.seviye === 'hata').every(x => x.gerekce);
+
+/** KDV durumu: okunamayan KDV ile gerçekten KDV'siz fişi ayırır */
+export function kdvDurumu(f) {
+  if (f.vatCents === null) return 'okunamadi';
+  if (f.vatCents === 0) return 'kdvsiz';
+  return (f.vatLines || []).length ? 'dagitildi' : 'dagitilmadi';
+}
+
 export const hataVar = u => u.some(x => x.seviye === 'hata');
-export const matrah = f => (f.totalCents === null || f.vatCents === null ? null : f.totalCents - f.vatCents);
+/** KDV matrahı = genel toplam − KDV − konaklama vergisi */
+export const matrah = f => (f.totalCents === null || f.vatCents === null ? null : f.totalCents - f.vatCents - (f.kvCents || 0));
+
+/**
+ * Konaklama vergisi oranı (hizmetin sunulduğu tarihe göre). Kaynak: 6802 s. GVK md. 34,
+ * 11263 s. CK (01.05.2026–31.12.2026 %1), 12059 s. CK (2027 yılı %1). 2028'den itibaren yeni karar yoksa kanuni %2.
+ * @returns {{ oran: number|null, kesin: boolean }}
+ */
+export function konaklamaOrani(tarihIso) {
+  if (!tarihIso) return { oran: null, kesin: false };
+  if (tarihIso < '2023-01-01') return { oran: 0, kesin: true };
+  if (tarihIso < '2026-05-01') return { oran: 2, kesin: true };
+  if (tarihIso <= '2027-12-31') return { oran: 1, kesin: true };
+  return { oran: 2, kesin: false };
+}
 
 /** Oran bazında KDV toplamı (Excel sütunları için) */
 export function oranKdv(f, oran) {
@@ -393,17 +660,18 @@ export function yevmiyeSatirlari(f, hesaplar, giderOzel) {
   if (f.totalCents === null || f.totalCents <= 0) throw new Error('Toplam tutar yok.');
   const vat = f.vatCents || 0;
   let L = (f.vatLines || []).filter(x => x.vatCents > 0);
+  const kv = f.kvCents || 0;
   if (vat > 0 && !L.length) {
-    const r = tekOranBul(f.totalCents, vat, f.date);
+    const r = tekOranBul(f.totalCents - kv, vat, f.date);
     if (r === null) throw new Error('KDV oran dağılımı yok.');
-    L = [{ rate: r, baseCents: f.totalCents - vat, vatCents: vat }];
+    L = [{ rate: r, baseCents: f.totalCents - kv - vat, vatCents: vat }];
   }
   const kdvHesap = r => h['kdv' + r] || h.kdv;
   for (const x of L) if (!kdvHesap(x.rate)) throw new Error(`%${x.rate} KDV hesap kodu tanımlı değil.`);
 
   const ac = [f.merchant, f.receiptNo ? 'Fiş ' + f.receiptNo : ''].filter(Boolean).join(' - ');
   const s = [];
-  const matrahToplam = f.totalCents - vat;
+  const matrahToplam = f.totalCents - vat - kv;
   if (L.length > 1) {
     let kalan = matrahToplam;
     L.forEach((x, i) => {
@@ -420,6 +688,8 @@ export function yevmiyeSatirlari(f, hesaplar, giderOzel) {
     kdvKalan -= k;
     s.push({ hesap: kdvHesap(x.rate), aciklama: `${ac} (%${x.rate} KDV)`, borc: k, alacak: 0, oran: x.rate });
   });
+  // Alıcı için konaklama vergisi indirilemez; gider niteliğindedir (ayrı hesap tanımlıysa oraya)
+  if (kv > 0) s.push({ hesap: h.kv || gider, aciklama: `${ac} (konaklama vergisi)`, borc: kv, alacak: 0, oran: null });
   s.push({ hesap: kasa, aciklama: ac, borc: 0, alacak: f.totalCents, oran: null });
   const b = s.reduce((a, x) => a + x.borc, 0), a = s.reduce((t, x) => t + x.alacak, 0);
   if (b !== a) throw new Error('Borç/alacak dengesi kurulamadı.');
@@ -455,4 +725,69 @@ export function mukerrerBul(kayit, tumKayitlar) {
     }
   }
   return out;
+}
+
+// ---------------------------------------------------------------- Okuma kalitesi ve geçiş birleştirme
+
+/** Okumada eksik kalan anahtar alanlar (ikinci OCR geçişine karar vermek için) */
+export function okumaEksikleri(f) {
+  const e = [];
+  if (!f.merchant) e.push('merchant');
+  if (!f.date) e.push('date');
+  if (!f.receiptNo) e.push('receiptNo');
+  if (!f.vkn || !vergiNoGecerli(f.vkn)) e.push('vkn');
+  if (f.totalCents === null) e.push('totalCents');
+  if (f.vatCents === null) e.push('vatCents');
+  if (f.vatCents !== null && f.vatCents > 0 && !(f.vatLines || []).length) e.push('vatLines');
+  if (kurusFarki(f)) e.push('totalCents');
+  return e;
+}
+
+/**
+ * Bir fotoğraftan ayrılan bölge mali fiş mi? Kredi kartı slipi (POS) ve yazısız/kesik parçalar kayıt oluşturmaz.
+ * @returns {{ fis: boolean, neden: string }}
+ */
+export function fisMi(metin, f) {
+  const S = sade(String(metin || ''));
+  const kdvVar = /K[D0O]V/.test(S) || f.vatCents !== null;
+  const pos = /SAT[I1][S5]/.test(S) && /[O0]NAY\s*K[O0]D|P[O0]S\s*N[O0]|[I1]SYER[I1]\s*N[O0]|KART\s*HAM[I1]L|BU\s*BELGEY[I1]/.test(S);
+  if (pos && !kdvVar && !/T[O0]PLAM/.test(S)) return { fis: false, neden: 'kredi kartı slipi' };
+  if (f.totalCents === null && f.vatCents === null && !f.date && !f.vkn) return { fis: false, neden: 'okunabilir fiş bilgisi yok' };
+  return { fis: true, neden: '' };
+}
+
+/** Tek oranlı fişte toplam ile KDV arasındaki kuruş farkı (0 = tam uyum, null = hesaplanamaz) */
+export function kurusFarki(f) {
+  const L = f.vatLines || [];
+  if (L.length !== 1 || !(L[0].rate > 0) || !(f.totalCents > 0) || !(f.vatCents > 0)) return null;
+  const net = f.totalCents - (f.kvCents || 0), r = L[0].rate;
+  return Math.round(net * r / (100 + r)) - f.vatCents;
+}
+
+/**
+ * İki OCR geçişinin sonuçlarını alan alan birleştirir: ilk geçişte eksik/geçersiz olan alan,
+ * ikinci geçişte geçerli okunmuşsa alınır. İki geçiş toplamda çelişirse ilk geçiş korunur.
+ */
+export function okumaBirlestir(a, b) {
+  const f = { ...a, vatLines: [...(a.vatLines || [])] };
+  if (!f.merchant && b.merchant) f.merchant = b.merchant;
+  if (!f.date && b.date) f.date = b.date;
+  if (!f.receiptNo && b.receiptNo) f.receiptNo = b.receiptNo;
+  if ((!f.vkn || !vergiNoGecerli(f.vkn)) && b.vkn && vergiNoGecerli(b.vkn)) f.vkn = b.vkn;
+  if (!f.payment && b.payment) f.payment = b.payment;
+  if (f.kvCents === null && b.kvCents !== null && b.kvCents !== undefined) { f.kvCents = b.kvCents; f.kvRate = b.kvRate; }
+  if (b.bilgiFisi) f.bilgiFisi = true;
+  if (a.tutarDuzeltildi) f.tutarDuzeltildi = true;
+  // 1. okumada toplam KDV'yi kuruşu kuruşuna tutmuyor, 2. okumada aynı KDV ile tam tutuyorsa 2. okumanın toplamı alınır
+  if (kurusFarki(f) && b.totalCents !== null && b.vatCents === f.vatCents && b.totalCents !== f.totalCents
+      && kurusFarki({ ...f, totalCents: b.totalCents, kvCents: b.kvCents ?? f.kvCents }) === 0) {
+    (f.notlar ||= []).push(`Toplam 2. okumayla düzeltildi (${tl(f.totalCents)} → ${tl(b.totalCents)}).`);
+    f.totalCents = b.totalCents;
+    if (f.vatLines.length === 1) f.vatLines = [{ ...f.vatLines[0], baseCents: f.totalCents - (f.kvCents || 0) - f.vatCents }];
+  }
+  const toplamUyumlu = f.totalCents === null || b.totalCents === null || f.totalCents === b.totalCents;
+  if (f.totalCents === null && b.totalCents !== null) f.totalCents = b.totalCents;
+  if (f.vatCents === null && b.vatCents !== null && toplamUyumlu) f.vatCents = b.vatCents;
+  if (!f.vatLines.length && (b.vatLines || []).length && toplamUyumlu && b.vatCents === f.vatCents) f.vatLines = b.vatLines.map(x => ({ ...x }));
+  return f;
 }

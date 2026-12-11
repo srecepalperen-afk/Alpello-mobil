@@ -2,6 +2,7 @@
 // Tesseract (tesseract.js-core, Apache-2.0) ve Türkçe/İngilizce dil dosyaları bu depodan yüklenir.
 // Hiçbir görsel veya metin cihaz dışına gönderilmez; üçüncü taraf CDN kullanılmaz.
 'use strict';
+importScripts('onisleme.js', 'ocr-cekirdek.js');
 
 const ONBELLEK = 'alpello-ocr-v1';
 const DILLER = ['tur', 'eng'];
@@ -12,6 +13,7 @@ let M = null;
 let api = null;
 let hazirlik = null;
 let aktifIs = null;
+let sonOn = null; // ikinci geçiş için son ön işlenmiş görüntü (yalnızca bir fiş tutulur)
 
 function durum(metin, oran) { self.postMessage({ tip: 'durum', metin, oran }); }
 
@@ -56,21 +58,29 @@ async function hazirla() {
 }
 
 self.onmessage = async ev => {
-  const { tip, id, bayt, psm } = ev.data || {};
+  const { tip, id, gri, w, h, psm, dortgen } = ev.data || {};
   try {
     if (tip === 'hazirla') { await hazirla(); self.postMessage({ tip: 'hazir', id }); return; }
-    if (tip !== 'oku') return;
     await hazirla();
     aktifIs = id;
-    durum('Fiş okunuyor…', 0);
-    api.SetVariable('tessedit_pageseg_mode', String(psm || 3));
-    M.FS.writeFile('/input', bayt);
-    if (api.SetImageFile(1, 0) === 1) throw new Error('Görsel okunamadı.');
-    api.Recognize(null);
-    const metin = api.GetUTF8Text() || '';
-    const guven = api.MeanTextConf();
+    if (tip === 'oku') {
+      durum('Fiş kırpılıyor ve düzeltiliyor…', 0);
+      const r = self.AlpelloOcr.ocrOku(M, api, self.AlpelloOnisleme, { g: gri, w, h }, { psm: psm || 6, dortgen: dortgen || null });
+      sonOn = r.on;
+      // Kırpılmış görüntünün bir kopyası arşiv/PDF için ana iş parçacığına gönderilir
+      const kirpik = r.on.g.slice();
+      self.postMessage({ tip: 'sonuc', id, metin: r.metin, guven: r.guven, tarihGuven: r.tarihGuven, dortgen: r.on.dortgen, tumu: r.on.tumu, kirpildi: r.on.kirpildi,
+        kirpik, kw: r.on.w, kh: r.on.h }, [kirpik.buffer]);
+    } else if (tip === 'ikinci') {
+      if (!sonOn) throw new Error('İkinci geçiş için görüntü yok.');
+      durum('İkinci okuma…', 0);
+      const r = self.AlpelloOcr.ikinciGecis(M, api, self.AlpelloOnisleme, sonOn, { psm: psm || 4 });
+      self.postMessage({ tip: 'sonuc', id, metin: r.metin, guven: r.guven });
+    } else if (tip === 'birak') {
+      sonOn = null;
+      self.postMessage({ tip: 'sonuc', id });
+    }
     try { M.FS.unlink('/input'); } catch {}
-    self.postMessage({ tip: 'sonuc', id, metin, guven });
   } catch (e) {
     self.postMessage({ tip: 'hata', id, mesaj: String(e && e.message ? e.message : e) });
   } finally {

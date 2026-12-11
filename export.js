@@ -18,11 +18,11 @@ const hucre = v => {
 export function csvOlustur(kayitlar, mukellefAdi) {
   const t = k => (k === null || k === undefined ? '' : tl(k).replace(/\./g, ''));
   const satirlar = [['Mükellef', 'Satıcı', 'Tarih', 'Fiş No', 'VKN/TCKN', 'Toplam TL', 'KDV TL', 'Matrah TL', 'Açıklama',
-    'KDV %1', 'KDV %10', 'KDV %20', 'Ödeme', 'Durum']];
+    'KDV %1', 'KDV %10', 'KDV %20', 'Ödeme', 'Durum', 'Konaklama V. TL']];
   for (const r of sirala(kayitlar)) {
     const f = r.fis;
     satirlar.push([mukellefAdi(r.taxpayerId), f.merchant, f.date || '', f.receiptNo, f.vkn, t(f.totalCents), t(f.vatCents), t(matrah(f)),
-      r.note || '', t(oranKdv(f, 1)), t(oranKdv(f, 10)), t(oranKdv(f, 20)), f.payment, DURUM[r.status] || r.status]);
+      r.note || '', t(oranKdv(f, 1)), t(oranKdv(f, 10)), t(oranKdv(f, 20)), f.payment, DURUM[r.status] || r.status, t(f.kvCents || null)]);
   }
   return '﻿' + satirlar.map(s => s.map(hucre).join(';')).join('\r\n');
 }
@@ -34,8 +34,8 @@ export function excelOlustur(kayitlar, mukellefler) {
     ['Mükellef', 'metin', 28], ['Mükellef VKN', 'metin', 13], ['Tarih', 'tarih', 11], ['Fiş No', 'metin', 9],
     ['Satıcı', 'metin', 32], ['Satıcı VKN/TCKN', 'metin', 14], ['Matrah', 'tutar', 12],
     ['KDV %1', 'tutar', 10], ['KDV %10', 'tutar', 10], ['KDV %20', 'tutar', 10], ['KDV (diğer/dağıtılmamış)', 'tutar', 14],
-    ['KDV Toplam', 'tutar', 12], ['Toplam', 'tutar', 12], ['Ödeme', 'metin', 8], ['Gider Hesabı', 'metin', 12],
-    ['Durum', 'metin', 15], ['Uyarılar', 'metin', 40], ['Açıklama', 'metin', 28],
+    ['KDV Toplam', 'tutar', 12], ['Konaklama V.', 'tutar', 11], ['Toplam', 'tutar', 12], ['Ödeme', 'metin', 8], ['Gider Hesabı', 'metin', 12],
+    ['Durum', 'metin', 15], ['Onay', 'metin', 30], ['Uyarılar', 'metin', 40], ['Açıklama', 'metin', 28],
   ].map(([baslik, tip, genislik]) => ({ baslik, tip, genislik }));
   const satirlar = sirala(kayitlar).map(r => {
     const f = r.fis, m = mk[r.taxpayerId] || {};
@@ -43,19 +43,21 @@ export function excelOlustur(kayitlar, mukellefler) {
     const diger = f.vatCents !== null ? f.vatCents - (k1 || 0) - (k10 || 0) - (k20 || 0) : null;
     const u = dogrula(f).map(x => x.mesaj).join(' ');
     return [m.name || '', m.vkn || '', f.date, f.receiptNo, f.merchant, f.vkn, matrah(f), k1, k10, k20, diger || null,
-      f.vatCents, f.totalCents, f.payment === 'kart' ? 'Kart' : f.payment === 'nakit' ? 'Nakit' : '',
-      r.expenseAccount || m.accounts?.gider || '', DURUM[r.status] || r.status, u, r.note || ''];
+      f.vatCents, f.kvCents || null, f.totalCents, f.payment === 'kart' ? 'Kart' : f.payment === 'nakit' ? 'Nakit' : '',
+      r.expenseAccount || m.accounts?.gider || '', DURUM[r.status] || r.status,
+      r.status !== 'onaylandi' ? '' : r.onayKaynak === 'otomatik' ? 'Otomatik (tüm kontroller geçti)' : r.onayKaynak === 'gerekce' ? 'Gerekçeli: ' + (r.onayNotu || '') : 'Kullanıcı',
+      u, r.note || ''];
   });
   const ozet = {};
   for (const r of kayitlar) {
-    const o = ozet[r.taxpayerId] ||= { adet: 0, matrah: 0, k1: 0, k10: 0, k20: 0, kdv: 0, toplam: 0 };
-    o.adet++; o.matrah += matrah(r.fis) || 0; o.kdv += r.fis.vatCents || 0; o.toplam += r.fis.totalCents || 0;
+    const o = ozet[r.taxpayerId] ||= { adet: 0, matrah: 0, k1: 0, k10: 0, k20: 0, kdv: 0, kv: 0, toplam: 0 };
+    o.adet++; o.matrah += matrah(r.fis) || 0; o.kdv += r.fis.vatCents || 0; o.kv += r.fis.kvCents || 0; o.toplam += r.fis.totalCents || 0;
     o.k1 += oranKdv(r.fis, 1) || 0; o.k10 += oranKdv(r.fis, 10) || 0; o.k20 += oranKdv(r.fis, 20) || 0;
   }
-  const oz = Object.entries(ozet).map(([id, o]) => [mk[id]?.name || '(mükellefsiz)', mk[id]?.vkn || '', o.adet, o.matrah, o.k1, o.k10, o.k20, o.kdv, o.toplam]);
+  const oz = Object.entries(ozet).map(([id, o]) => [mk[id]?.name || '(mükellefsiz)', mk[id]?.vkn || '', o.adet, o.matrah, o.k1, o.k10, o.k20, o.kdv, o.kv, o.toplam]);
   return xlsxOlustur([
     { ad: 'Fişler', kolonlar: kolon, satirlar },
-    { ad: 'Özet', kolonlar: [['Mükellef', 'metin', 30], ['VKN', 'metin', 13], ['Fiş', 'sayi', 7], ['Matrah', 'tutar'], ['KDV %1', 'tutar'], ['KDV %10', 'tutar'], ['KDV %20', 'tutar'], ['KDV Toplam', 'tutar'], ['Toplam', 'tutar']].map(([baslik, tip, genislik]) => ({ baslik, tip, genislik })), satirlar: oz },
+    { ad: 'Özet', kolonlar: [['Mükellef', 'metin', 30], ['VKN', 'metin', 13], ['Fiş', 'sayi', 7], ['Matrah', 'tutar'], ['KDV %1', 'tutar'], ['KDV %10', 'tutar'], ['KDV %20', 'tutar'], ['KDV Toplam', 'tutar'], ['Konaklama V.', 'tutar'], ['Toplam', 'tutar']].map(([baslik, tip, genislik]) => ({ baslik, tip, genislik })), satirlar: oz },
   ]);
 }
 
@@ -125,7 +127,8 @@ export function lucaOlustur(kayitlar, mukellef, sablon, baslangicNo) {
   let no = Number.isInteger(baslangicNo) && baslangicNo > 0 ? baslangicNo : 1;
   for (const r of sirala(kayitlar)) {
     if (r.status !== 'onaylandi') { haric.push({ id: r.id, neden: 'Onaylanmamış.' }); continue; }
-    const u = dogrula(r.fis).filter(x => x.seviye === 'hata');
+    // Gerekçeyle onaylanmış eksikler (fiş no / VKN belgede yok) dışındaki her hata aktarımı engeller
+    const u = dogrula(r.fis).filter(x => x.seviye === 'hata' && !(x.gerekce && r.onayNotu));
     if (u.length) { haric.push({ id: r.id, neden: u[0].mesaj }); continue; }
     let ys;
     try { ys = yevmiyeSatirlari(r.fis, h, r.expenseAccount); } catch (e) { haric.push({ id: r.id, neden: e.message }); continue; }

@@ -1,6 +1,6 @@
 {
   "name": "alpello-mobil",
-  "version": "0.2.0",
+  "version": "0.6.0",
   "private": true,
   "type": "module",
   "description": "ALPELLO Mobil – iPhone için fiş tarama, arşiv ve muhasebe hazırlığı (PWA)",
