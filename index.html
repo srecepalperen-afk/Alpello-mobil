@@ -231,6 +231,9 @@
       </div>
       <label>Konaklama vergisi gideri <input name="kv" placeholder="boşsa gider hesabı"></label>
       <p class="kucuk">Hesap kodları mükellefin hesap planından alınmalıdır; örnek değerler varsayılan değildir.</p>
+      <label>Hesap adları (LUCA "Hesap Adı" sütunu için, isteğe bağlı)
+        <textarea name="hesapAdlari" rows="5" spellcheck="false" placeholder="770.01 GENEL YÖNETİM GİDERLERİ&#10;191.108.20 %20 İndirilecek KDV&#10;100.01 Kasa"></textarea></label>
+      <p class="kucuk">Her satıra bir hesap: kod, boşluk, ad. LUCA hesap planından iki sütunu kopyalayıp yapıştırabilirsiniz. Adı yazılmayan hesabın "Hesap Adı" hücresi boş kalır.</p>
       <label>Not <input name="note" maxlength="200"></label>
       <button type="submit" class="btn birincil tam">Kaydet</button>
     </form>
@@ -248,8 +251,10 @@
       <p id="aktarBilgi" class="not"></p>
       <button type="button" class="btn birincil tam" id="btnExcel">Excel (.xlsx)</button>
       <button type="button" class="btn tam" id="btnCsv">CSV (v0.1 uyumlu)</button>
+      <button type="button" class="btn tam" id="btnLucaOnizle">LUCA önizleme (Fiş Detayı görünümü)</button>
       <button type="button" class="btn tam" id="btnLuca">LUCA aktarım dosyası</button>
       <p id="lucaKapi" class="kucuk"></p>
+      <div id="lucaOnizleme" class="luca-onizleme" hidden></div>
       <h3>A4 PDF arşivi</h3>
       <div class="iki">
         <label>Sayfa düzeni <select name="sutun"><option value="3">3 sütun (yan yana)</option><option value="2">2 sütun (daha büyük yazı)</option></select></label>
@@ -271,6 +276,7 @@
     <div class="buton-satir">
       <button class="btn birincil" id="btnSablonYukle">Şablon dosyası yükle (.xlsx)</button>
       <button class="btn" id="btnSablonOrnek">Örnek şablonla başla</button>
+      <button class="btn" id="btnSablonEkran">LUCA Fiş Detayı düzeniyle başla</button>
     </div>
     <input id="sablonDosya" class="dosya-gizli" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
     <p id="sablonKaynak" class="kucuk"></p>
@@ -284,6 +290,15 @@
         <label>Belge türü yazısı <input id="sablonBelge" placeholder="ör. Fiş"></label>
         <label>Sonraki muhasebe fiş no <input id="sablonNo" type="number" min="1" inputmode="numeric"></label>
       </div>
+      <div class="iki">
+        <label>Muhasebe fişi <select id="sablonGruplama"><option value="fis">Her fiş ayrı muhasebe fişi</option><option value="gun">Aynı günün fişleri tek fiş</option><option value="toplu">Seçilen tüm fişler tek fiş</option></select></label>
+        <label>Satır açıklaması <select id="sablonAciklama"><option value="ayrintili">Satıcı · fiş no · oran</option><option value="sade">Yalnızca satıcı adı</option></select></label>
+      </div>
+      <div class="iki">
+        <label>VKN/TCKN yazılacak satır <select id="sablonVkn"><option value="hepsi">Her satır</option><option value="gider">Yalnızca gider satırı</option></select></label>
+        <label>BA/BS değeri (gider satırı) <input id="sablonBabs" maxlength="10" placeholder="LUCA şablonundaki değer"></label>
+      </div>
+      <p class="kucuk">LUCA Fiş Detayı ekranında örnek fiş: satıcı başına gider + KDV + kasa satırı, açıklamada satıcı adı, TC/Vergi No ve BaBs yalnızca gider satırında. Excel aktarım şablonu farklı olabilir; test aktarımıyla doğrulayın.</p>
       <button class="btn tam" id="btnSablonKaydet">Eşleştirmeyi kaydet</button>
       <div class="kart onay-kart">
         <p id="sablonOnayDurum"></p>

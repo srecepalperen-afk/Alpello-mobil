@@ -176,3 +176,17 @@ details summary { cursor: pointer; color: var(--ana); font-weight: 600; padding:
 
 .seri-oto { margin: 6px 0; }
 .seri-cerceve.bulundu { border-color: #5ee08a; border-style: solid; }
+
+/* LUCA önizleme (Fiş Detayı görünümü) */
+.luca-onizleme { display: grid; gap: 10px; margin-top: 4px; }
+.lo-fis { border: 1px solid var(--cizgi); border-radius: 10px; overflow: hidden; background: var(--kart); }
+.lo-baslik { padding: 8px 10px; font-size: 13.5px; background: var(--ana-acik); }
+.lo-kaydir { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+table.lo { border-collapse: collapse; font-size: 12.5px; min-width: 760px; width: 100%; font-variant-numeric: tabular-nums; }
+table.lo th, table.lo td { padding: 5px 7px; border-bottom: 1px solid var(--cizgi); text-align: left; white-space: nowrap; }
+table.lo th { font-weight: 650; color: var(--soluk); background: var(--zemin, transparent); }
+table.lo .sag { text-align: right; }
+table.lo tfoot td { font-weight: 700; border-bottom: 0; }
+table.lo tr.lo-gider td { background: rgba(120, 160, 60, .08); }
+.lo-bos { color: var(--soluk); }
+.lo-ozet { display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 14px; padding: 8px 2px; }

@@ -8,11 +8,11 @@ import {
 } from './parser.js';
 import { parolaZayif } from './crypto.js';
 import { yedekOlustur, yedekOku } from './backup.js';
-import { csvOlustur, excelOlustur, lucaOlustur, sablonDurumu, ORNEK_SABLON, LUCA_ALANLARI, alanOner, dosyaAdi } from './export.js';
+import { csvOlustur, excelOlustur, lucaOlustur, lucaHazirla, sablonDurumu, sablonImzasi, hesapAdlariOku, hesapAdlariYaz, ORNEK_SABLON, LUCA_EKRAN_SABLONU, LUCA_SECENEK_VARSAYILAN, LUCA_ALANLARI, alanOner, dosyaAdi } from './export.js';
 import { xlsxBasliklar } from './xlsx.js';
 
 import { PdfYazici, parcala } from './archive.js';
-const SURUM = '0.6.0';
+const SURUM = '0.7.0';
 const SAYFA = 60;
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -650,6 +650,7 @@ function mukellefAc(id) {
   const F = $('#mukellefFormu');
   F.name.value = m.name || ''; F.vkn.value = m.vkn || ''; F.note.value = m.note || '';
   for (const k of ['gider', 'kasa', 'kart', 'kdv', 'kdv1', 'kdv10', 'kdv20', 'kv']) F[k].value = m.accounts?.[k] || '';
+  F.hesapAdlari.value = hesapAdlariYaz(m.accountNames);
   $('#btnMukellefSil').hidden = !id;
   mVkn();
   $('#mukellefSayfa').hidden = false;
@@ -681,6 +682,7 @@ function aktarAc() {
   secenekler(F.taxpayerId, D.ayar.aktifMukellef, 'Tüm mükellefler');
   F.bas.value = D.filtre.bas; F.bit.value = D.filtre.bit;
   $('#lucaRapor').innerHTML = '';
+  $('#lucaOnizleme').hidden = true; $('#lucaOnizleme').innerHTML = '';
   aktarBilgi();
   $('#aktarSayfa').hidden = false;
 }
@@ -698,6 +700,8 @@ function aktarBilgi() {
     (F.sadeceOnayli.checked && bekleyen ? `\n${bekleyen} fiş onay bekliyor, dahil edilmeyecek.` : '');
   const d = sablonDurumu(D.ayar.luca);
   $('#btnLuca').disabled = !d.hazir || !F.taxpayerId.value;
+  $('#btnLucaOnizle').disabled = !F.taxpayerId.value;
+  if (!$('#lucaOnizleme').hidden) lucaOnizlemeCiz();
   $('#lucaKapi').textContent = !d.hazir ? d.neden : !F.taxpayerId.value ? 'LUCA dosyası tek bir mükellef için üretilir; mükellef seçin.' : 'Şablon onaylı. Yalnızca onaylı ve hatasız fişler aktarılır.';
 }
 
@@ -716,6 +720,9 @@ function lucaCiz() {
   $('#sablonTutar').value = s.tutarBicimi || 'sayi';
   $('#sablonBelge').value = s.belgeTuru || '';
   $('#sablonNo').value = D.ayar.lucaNo || 1;
+  const o = { ...LUCA_SECENEK_VARSAYILAN, ...s };
+  $('#sablonGruplama').value = o.gruplama; $('#sablonAciklama').value = o.aciklamaBicimi;
+  $('#sablonVkn').value = o.vknSatiri; $('#sablonBabs').value = o.babsDegeri || '';
   const d = sablonDurumu(s);
   $('#sablonOnayDurum').innerHTML = s.onay ? `<b class="isaret ok">✓ Onaylı</b> — ${esc(tarihTR(s.onay.tarih.slice(0, 10)))}: ${esc(s.onay.not)}` : `<b class="isaret yok">Doğrulanmadı.</b> ${esc(d.hazir ? '' : d.neden)}`;
   $('#sablonOnayKutu').checked = false;
@@ -726,16 +733,49 @@ function lucaTaslakOku() {
   const s = D.lucaTaslak;
   $$('#eslesme select').forEach(el => { s.kolonlar[+el.dataset.i].alan = el.value; });
   s.tarihBicimi = $('#sablonTarih').value; s.tutarBicimi = $('#sablonTutar').value; s.belgeTuru = $('#sablonBelge').value.trim();
+  s.gruplama = $('#sablonGruplama').value; s.aciklamaBicimi = $('#sablonAciklama').value;
+  s.vknSatiri = $('#sablonVkn').value; s.babsDegeri = $('#sablonBabs').value.trim();
   return s;
 }
 async function lucaKaydet(onayDegisikligi) {
   const s = lucaTaslakOku();
   const eski = D.ayar.luca;
-  // Eşleştirme değişirse eski onay geçersiz olur
-  if (!onayDegisikligi && eski?.onay && JSON.stringify(eski.kolonlar.map(k => [k.baslik, k.alan])) + eski.tarihBicimi + eski.tutarBicimi !==
-      JSON.stringify(s.kolonlar.map(k => [k.baslik, k.alan])) + s.tarihBicimi + s.tutarBicimi) s.onay = null;
-  await ayarYaz({ luca: s, lucaNo: Math.max(1, parseInt($('#sablonNo').value, 10) || 1) });
+  // Çıktıyı değiştiren herhangi bir ayar (sütunlar, biçimler, belge türü, gruplama, açıklama, VKN satırı, BA/BS) değişirse eski onay geçersiz olur
+  const onayDustu = !onayDegisikligi && eski?.onay && sablonImzasi(eski) !== sablonImzasi(s);
+  if (onayDustu) s.onay = null;
+  if (onayDustu) bildir('Ayar değiştiği için şablon onayı kaldırıldı. Yeni bir test aktarımıyla yeniden onaylayın.', 5000);
+  // Kopya saklanır: taslak sayfada düzenlenmeye devam ettiğinde kayıtlı (onaylı) şablon değişmemeli
+  await ayarYaz({ luca: structuredClone(s), lucaNo: Math.max(1, parseInt($('#sablonNo').value, 10) || 1) });
   lucaCiz(); ayarlarCiz();
+}
+
+function lucaHaricHtml(haric) {
+  return haric.map(x => { const r = D.kayitlar.find(k => k.id === x.id); return `<div class="u u-uyari">Alınmadı: ${esc(r?.fis.merchant || 'Fiş')} ${r?.fis.date ? tarihTR(r.fis.date) : ''} — ${esc(x.neden)}</div>`; }).join('');
+}
+/** LUCA "Fiş Detayı" görünümünde önizleme: dosyaya girecek satırların aynısı (şablon onayı gerekmez, dosya üretmez). */
+function lucaOnizlemeCiz() {
+  const el = $('#lucaOnizleme');
+  const m = mukellef($('#aktarFormu').taxpayerId.value);
+  if (!m) { el.innerHTML = '<p class="kucuk">Önizleme için mükellef seçin.</p>'; return; }
+  const sablon = D.ayar.luca || ORNEK_SABLON;
+  const h = lucaHazirla(aktarKayitlari(true), m, sablon, D.ayar.lucaNo || 1);
+  const t = k => (k ? tl(k) : '0,00');
+  const d = sablonDurumu(sablon);
+  const ust = `<div class="u ${d.hazir ? 'u-tamam' : 'u-bilgi'}">${d.hazir ? 'Şablon onaylı — dosya bu satırlarla üretilir.' : 'Önizleme — ' + esc(d.neden)}</div>` +
+    `<p class="kucuk">${esc(sablon.ad || sablon.kaynak || 'Şablon')} · ${h.dahil.length} fiş → ${h.fisler.length} muhasebe fişi · ${h.satirSayisi} satır</p>`;
+  if (!h.fisler.length) { el.innerHTML = ust + '<p class="kucuk">Aktarılabilecek onaylı ve hatasız fiş yok.</p>' + lucaHaricHtml(h.haric); return; }
+  const fisHtml = h.fisler.slice(0, 30).map(f => {
+    const b = f.satirlar.reduce((a, x) => a + x.borc, 0), a = f.satirlar.reduce((a2, x) => a2 + x.alacak, 0);
+    return `<div class="lo-fis"><div class="lo-baslik"><b>Fiş ${f.no}</b> · ${tarihTR(f.tarih)} · ${esc(f.aciklama)}</div>
+      <div class="lo-kaydir"><table class="lo"><thead><tr><th>Hesap Kodu</th><th>Hesap Adı</th><th>Evrak No</th><th>Evrak Tarihi</th><th>BT</th><th>TC/Vergi No</th><th>Açıklama</th><th class="sag">Borç</th><th class="sag">Alacak</th><th>BaBs</th></tr></thead><tbody>
+      ${f.satirlar.map(x => `<tr class="${x.giderSatiri ? 'lo-gider' : ''}"><td>${esc(x.hesapKodu)}</td><td>${esc(x.hesapAdi) || '<span class="lo-bos">—</span>'}</td><td>${esc(x.evrakNo)}</td><td>${tarihTR(x.evrakTarihi)}</td><td>${esc(x.belgeTuru)}</td><td>${esc(x.vkn)}</td><td>${esc(x.aciklama)}</td><td class="sag">${t(x.borc)}</td><td class="sag">${t(x.alacak)}</td><td>${x.giderSatiri && x.babs ? esc(x.babs) : x.giderSatiri ? '☐' : ''}</td></tr>`).join('')}
+      </tbody><tfoot><tr><td colspan="7" class="sag">TOPLAM</td><td class="sag">${t(b)}</td><td class="sag">${t(a)}</td><td>${b === a ? '✓' : '✗'}</td></tr></tfoot></table></div></div>`;
+  }).join('');
+  const adsiz = [...new Set(h.fisler.flatMap(f => f.satirlar.filter(x => !x.hesapAdi).map(x => x.hesapKodu)))];
+  el.innerHTML = ust + fisHtml + (h.fisler.length > 30 ? `<p class="kucuk">İlk 30 muhasebe fişi gösteriliyor (toplam ${h.fisler.length}).</p>` : '') +
+    `<div class="lo-ozet"><span>191 Toplam: <b>${t(h.kdv)}</b></span><span>Borç: <b>${t(h.borc)}</b></span><span>Alacak: <b>${t(h.alacak)}</b></span><span>${h.borc === h.alacak ? '<b class="isaret ok">✓ dengeli</b>' : '<b class="isaret yok">✗ dengesiz</b>'}</span></div>` +
+    (adsiz.length && sablon.kolonlar.some(k => k.alan === 'hesapAdi') ? `<div class="u u-uyari">Hesap adı tanımlı değil: ${adsiz.map(esc).join(', ')} — Mükellef ekranından ekleyin.</div>` : '') +
+    lucaHaricHtml(h.haric);
 }
 
 // ------------------------------------------------------------------ yedekleme
@@ -1143,7 +1183,8 @@ function bagla() {
     if (vkn && !vergiNoGecerli(vkn) && !await onayla('VKN/TCKN kontrol hanesi tutmuyor. Yine de kaydedilsin mi?')) return;
     const eski = mukellef(D.mukellefId);
     const m = { ...(eski || { id: yeniId(), created: new Date().toISOString() }), name, vkn, note: F.note.value.trim(), updated: Date.now(),
-      accounts: Object.fromEntries(['gider', 'kasa', 'kart', 'kdv', 'kdv1', 'kdv10', 'kdv20', 'kv'].map(k => [k, F[k].value.trim()]).filter(([, v]) => v)) };
+      accounts: Object.fromEntries(['gider', 'kasa', 'kart', 'kdv', 'kdv1', 'kdv10', 'kdv20', 'kv'].map(k => [k, F[k].value.trim()]).filter(([, v]) => v)),
+      accountNames: hesapAdlariOku(F.hesapAdlari.value) };
     await store.yaz('mukellefler', m);
     if (eski) Object.assign(eski, m); else D.mukellefler.push(m);
     D.mukellefler.sort((a, b) => a.name.localeCompare(b.name, 'tr'));
@@ -1178,10 +1219,11 @@ function bagla() {
     if (!m) return;
     try {
       const s = lucaOlustur(aktarKayitlari(true), m, D.ayar.luca, D.ayar.lucaNo || 1);
-      $('#lucaRapor').innerHTML = (s.dahil.length ? `<div class="u u-tamam">${s.dahil.length} fiş, ${s.satirSayisi} muhasebe satırı hazırlandı.</div>` : '') +
-        s.haric.map(x => { const r = D.kayitlar.find(k => k.id === x.id); return `<div class="u u-uyari">Alınmadı: ${esc(r?.fis.merchant || 'Fiş')} ${r?.fis.date ? tarihTR(r.fis.date) : ''} — ${esc(x.neden)}</div>`; }).join('');
+      $('#lucaRapor').innerHTML = (s.dahil.length ? `<div class="u u-tamam">${s.dahil.length} fiş → ${s.fisSayisi} muhasebe fişi, ${s.satirSayisi} satır${s.dosyalar.length > 1 ? `, ${s.dosyalar.length} dosya (LUCA bir yüklemede en çok 50 fiş alır; dosyaları sırayla aktarın)` : ''}.</div>` : '') +
+        lucaHaricHtml(s.haric);
       if (!s.dosya) return bildir('Aktarılabilecek onaylı ve hatasız fiş yok.', 3500);
-      await paylas([new File([s.dosya], dosyaAdi('LUCA', m, 'xlsx'), { type: XLSX })]);
+      const ad = dosyaAdi('LUCA', m, 'xlsx');
+      await paylas(s.dosyalar.map((d, i) => new File([d.dosya], s.dosyalar.length > 1 ? ad.replace(/\.xlsx$/, `_${i + 1}_fis${d.ilkNo}-${d.sonNo}.xlsx`) : ad, { type: XLSX })));
       if (await onayla(`Sonraki muhasebe fiş numarası ${s.sonrakiNo} olarak kaydedilsin mi?\n(LUCA'ya aktarmadıysanız "Vazgeç" deyin.)`, 'Kaydet')) await ayarYaz({ lucaNo: s.sonrakiNo });
     } catch (e) { bildir(e.message, 5000); }
   });
@@ -1201,6 +1243,12 @@ function bagla() {
     } catch (er) { bildir(er.message, 5000); }
   });
   $('#btnSablonOrnek').addEventListener('click', () => { D.lucaTaslak = structuredClone(ORNEK_SABLON); lucaCiz(); });
+  $('#btnSablonEkran').addEventListener('click', () => { D.lucaTaslak = structuredClone(LUCA_EKRAN_SABLONU); lucaCiz(); bildir('LUCA Fiş Detayı düzeni yüklendi. Kaydedip bir test aktarımıyla doğrulayın.', 4000); });
+  $('#btnLucaOnizle').addEventListener('click', () => {
+    const el = $('#lucaOnizleme');
+    el.hidden = !el.hidden;
+    if (!el.hidden) { lucaOnizlemeCiz(); el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+  });
   $('#btnSablonKaydet').addEventListener('click', async () => { await lucaKaydet(false); bildir('Eşleştirme kaydedildi.'); });
   $('#btnTestDosya').addEventListener('click', async () => {
     const s = lucaTaslakOku();
