@@ -1,4 +1,4 @@
-# ALPELLO Mobil — v0.7
+# ALPELLO Mobil — v0.7.1
 
 iPhone'da Safari'den açılıp ana ekrana uygulama olarak eklenen fiş tarama, arşiv ve muhasebe hazırlığı uygulaması (PWA).
 Sunucu, ücretli API veya hesap gerektirmez. Fotoğraflar, OCR ve veriler tamamen telefonda kalır.
@@ -36,7 +36,7 @@ Yeni sürümün uygulama dosyaları internet varken birlikte indirilir. Yeni sü
 | Gölge giderme | Kâğıt parlaklığı bölgesel olarak tahmin edilip bölünür; ardından kontrast germe ve keskinleştirme |
 | Okuma | Tesseract (Türkçe + İngilizce), fişe uygun sayfa düzeni |
 | Hedefli düzeltme | TOPKDV, TOPLAM, KDV, ödeme, tarih, fiş no ve VKN satırlarının sayı kısmı yalnızca rakam kabul edilerek yeniden okunur |
-| 2. geçiş | Yalnızca anahtar alan eksikse; Sauvola ikilileştirme + farklı sayfa düzeni; sonuçlar alan alan birleştirilir |
+| 2. geçiş | Alan eksikse veya bir tutar düzeltilmişse Sauvola ikilileştirme ve farklı sayfa düzeniyle yeniden okur. İkinci okuma hata verirse ilk okumada elde edilen alanlar korunur. |
 | Satıcı hafızası | VKN'si daha önce kullanıcı tarafından onaylanmış satıcının doğru ünvanı kullanılır |
 
 Değerlendirilen alternatifler: `tessdata_best` Türkçe modeli bu fişlerde daha isabetli olmadı ve ~2 kat yavaştı; PaddleOCR (ONNX) daha isabetli olabilir ancak ~20 MB ek model ve çalışma zamanı gerektirir ve bu ortamda paketlenemedi. Tesseract + fişe özel ön işleme seçildi.

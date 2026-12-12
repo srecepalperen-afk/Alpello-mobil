@@ -12,7 +12,7 @@ import { csvOlustur, excelOlustur, lucaOlustur, lucaHazirla, sablonDurumu, sablo
 import { xlsxBasliklar } from './xlsx.js';
 
 import { PdfYazici, parcala } from './archive.js';
-const SURUM = '0.7.0';
+const SURUM = '0.7.1';
 const SAYFA = 60;
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -352,14 +352,18 @@ async function birFisOku(r) {
     let p = metindenAyristir(ilk.metin);
     let f = normalize(p);
     let metin = ilk.metin, gecis = 1;
-    // 2. geçiş yalnızca anahtar alan eksikse (gereksiz OCR tekrarı yok)
-    if (okumaEksikleri(f).filter(x => x !== 'receiptNo').length) {
-      const ikinci = await ocr.ikinci(4);
-      const p2 = metindenAyristir(ikinci.metin);
-      f = okumaBirlestir(f, normalize(p2));
-      p = { ...p, notlar: [...p.notlar, ...p2.notlar.filter(n => !p.notlar.includes(n))] };
-      metin += '\n\n--- 2. okuma ---\n' + ikinci.metin;
-      gecis = 2;
+    if (okumaEksikleri(f).length || f.tutarDuzeltildi || f.kvDuzeltildi) {
+      try {
+        const ikinci = await ocr.ikinci(4);
+        const p2 = metindenAyristir(ikinci.metin);
+        f = okumaBirlestir(f, normalize(p2));
+        p = { ...p, notlar: [...new Set([...p.notlar, ...p2.notlar])] };
+        metin += '\n\n--- 2. okuma ---\n' + ikinci.metin;
+        gecis = 2;
+      } catch (e) {
+        if (!metin.trim()) throw e;
+        p.notlar.push(`İlk okumadaki alanlar korundu. İkinci okuma tamamlanamadı: ${e.message}`);
+      }
     }
     ocr.birak();
     // Çoklu fotoğraftan ayrılan bölge mali fiş değilse (kredi kartı slipi, kesik/yazısız parça) kayıt oluşturmaz

@@ -107,12 +107,12 @@ function sade(s) {
     .replace(/Ü/g, 'U').replace(/Ö/g, 'O').replace(/Ç/g, 'C');
 }
 
-const TUTAR = /[*₺]?\s?(\d{1,3}(?:[.\s]\d{3})+[.,]\d{2}|\d+[.,]\d{2})(?!\d)/g;
+const TUTAR = /[*₺]?\s?(\d{1,3}(?:[.\s]\d{3})+[.,]\s?\d{2}|\d+[.,]\s?\d{2})(?!\d)/g;
 function tutarlar(satir) {
   return [...satir.matchAll(TUTAR)].map(m => kurus(m[1])).filter(n => n !== null);
 }
 const sonTutar = s => { const t = tutarlar(s); return t.length ? t[t.length - 1] : null; };
-const sadeceTutar = s => /^[*₺\s]*\d[\d.,\s]*$/.test(s) && tutarlar(s).length > 0;
+const sadeceTutar = s => /^[*₺\s]*\d[\d.,\s]*(?:TL|TRY|₺)?\s*$/i.test(s) && tutarlar(s).length > 0;
 
 /**
  * Satırdaki son tutarın olası değerleri. Fişlerde tutarın önündeki "*" işaretini OCR sık sık "4", "1" ya da "7" okur
@@ -134,7 +134,7 @@ function tutarAdaylari(satir) {
 
 // Etiket kalıpları (sade metin üzerinde; OCR'ın 0/O, 1/I karışıklıklarına toleranslı)
 const RE = {
-  kdvToplam: /\bT[O0]P\s*\.?\s*K[D0O]V\b|T[O0]PLAM\s*K[D0O]V|K[D0O]V\s*T[O0]PLAM|K[D0O]V\s*TUTARI\s*T[O0]P|^\s*T[O0]PKDV/,
+  kdvToplam: /\bT[O0]P\s*\.?\s*K[D0O]V\b|T[O0]PLAM\s*K[D0O]V|K[D0O]V\s*T[O0]PLAM|^K[D0O]V\s*TUTAR[I1]\b|^\s*T[O0]PKDV/,
   toplam: /\b(GENEL\s*T[O0]PLAM|T[O0]PLAM\s*TUTAR|[O0]DENECEK(\s*TUTAR)?|T[O0]PLAM|T[O0]P)\b/,
   toplamDegil: /ARA\s*T[O0]P|K[D0O]V|IND[I1]R[I1]M|ADET|MIKTAR|PARA\s*USTU|ODENEN|NAKIT\s*T[O0]P/,
   vergiEtiket: /V\s*\.?\s*K\s*\.?\s*N|VERG[I1]\s*(N[O0]|K[I1]ML[I1]K|DA[I1]RES[I1])|\bV\s*\.?\s*D\b\.?|T\s*\.?\s*C\s*\.?\s*K\s*\.?\s*N|T\s*\.?\s*C\s*\.?\s*K[I1]ML[I1]K/,
@@ -147,7 +147,7 @@ const RE = {
   kv: /K[O0]NAKLAMA\s*VERG|K[O0U]NAK\.?\s*VERG|K[O0U]N\.?\s*VERG|K[O0]NAKLAMA\s*V\.?\s*(?:%|\*|$)|\bK\.?\s*VERG[I1]S[I1]\b|^\s*T[O0]P\s*K[O0]?NV\b/,
   kvToplam: /^\s*T[O0]P\s*K[O0]?NV\b|T[O0]PLAM\s*K[O0]NAKLAMA/,
   /** Etiketi yalnızca "KDV" olan toplam KDV satırı ("KDV *40,00"); oran içeren satırlar hariç */
-  kdvYalin: /^K[D0O]V\s*[:.]?\s*[*₺]?\s*\d[\d.,\s]*$/,
+  kdvYalin: /^K[D0O]V\s*[:.]?\s*[*₺]?\s*\d[\d.,\s]*(?:TL|TRY|₺)?\s*$/,
   bilgiFisi: /B[I1]LG[I1]\s*F[I1][S5]|E-?\s?ARS[I1]V\s*FATURA/,
 };
 // Ürün satırı: "EKMEK %1 *12,00". OCR "%" işaretini “ ” " ' ° & X 5 96 okuyabilir ya da hiç okumaz.
@@ -211,6 +211,18 @@ export function metindenAyristir(text) {
     if (RE.kdvToplam.test(S[i]) && out.vatCents === null) {
       const k = sonTutar(satirlar[i]) ?? (S[i + 1] && sadeceTutar(satirlar[i + 1]) ? sonTutar(satirlar[i + 1]) : null);
       if (k !== null) out.vatCents = k;
+      else {
+        const okunabilir = satirlar[i].match(/\d[.,]\s?([0-9IOl]{2})(?:\s*(?:TL|TRY|₺))?$/i);
+        if (okunabilir && /[IOl]/i.test(okunabilir[1])) {
+          const duz = okunabilir[1].replace(/o/gi, '0').replace(/[il]/gi, '1');
+          const aday = sonTutar(satirlar[i].replace(okunabilir[0], okunabilir[0].replace(okunabilir[1], duz)));
+          if (aday !== null) {
+            out.vatCents = aday;
+            out.tutarDuzeltildi = true;
+            notlar.push('KDV kuruş hanesindeki OCR karakteri düzeltildi; fişle karşılaştırın.');
+          }
+        }
+      }
     }
   }
   if (out.vatCents === null) {
