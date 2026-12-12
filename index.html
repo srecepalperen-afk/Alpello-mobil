@@ -291,11 +291,11 @@
         <label>Sonraki muhasebe fiş no <input id="sablonNo" type="number" min="1" inputmode="numeric"></label>
       </div>
       <div class="iki">
-        <label>Muhasebe fişi <select id="sablonGruplama"><option value="fis">Her fiş ayrı muhasebe fişi</option><option value="gun">Aynı günün fişleri tek fiş</option><option value="toplu">Seçilen tüm fişler tek fiş</option></select></label>
+        <label>Muhasebe fişi <select id="sablonGruplama"><option value="fis">Her fiş ayrı muhasebe fişi</option><option value="gun">Aynı günün fişleri tek fiş</option><option value="toplu">Seçilen fişler tek fiş (ay bazında)</option></select></label>
         <label>Satır açıklaması <select id="sablonAciklama"><option value="ayrintili">Satıcı · fiş no · oran</option><option value="sade">Yalnızca satıcı adı</option></select></label>
       </div>
       <div class="iki">
-        <label>VKN/TCKN yazılacak satır <select id="sablonVkn"><option value="hepsi">Her satır</option><option value="gider">Yalnızca gider satırı</option></select></label>
+        <label>VKN/TCKN yazılacak satır <select id="sablonVkn"><option value="hepsi">Her satır</option><option value="gider">Yalnızca ilk gider satırı</option></select></label>
         <label>BA/BS değeri (gider satırı) <input id="sablonBabs" maxlength="10" placeholder="LUCA şablonundaki değer"></label>
       </div>
       <p class="kucuk">LUCA Fiş Detayı ekranında örnek fiş: satıcı başına gider + KDV + kasa satırı, açıklamada satıcı adı, TC/Vergi No ve BaBs yalnızca gider satırında. Excel aktarım şablonu farklı olabilir; test aktarımıyla doğrulayın.</p>

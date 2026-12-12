@@ -136,3 +136,30 @@ test('Hesap adları: LUCA hesap planından yapıştırılan metin okunur', () =>
   assert.deepEqual(a, { '770.01': 'GENEL YÖNETİM GİDERLERİ', '191.108.20': '%20 İndirilecek KDV - Yurtiçi', '100.01': 'Kasa', '102': 'BANKALAR' });
   assert.deepEqual(hesapAdlariOku(hesapAdlariYaz(a)), a);
 });
+
+test('Toplu fiş ay sınırını aşmaz: farklı aylar ayrı muhasebe fişi', () => {
+  const k = [...ORNEK, fis('f7', 'Kasım Sonu', '1000126705', 20, 1000, 200, { date: '2026-11-30' }), fis('f8', 'Ekim', '1000126705', 20, 1000, 200, { date: '2026-10-31' })];
+  const h = lucaHazirla(k, MUKELLEF, LUCA_EKRAN_SABLONU, 1);
+  assert.deepEqual(h.fisler.map(f => [f.no, f.tarih, f.kayitlar.length]), [[1, '2026-10-31', 1], [2, '2026-11-30', 1], [3, '2026-12-01', 3]]);
+});
+
+test('Çok oranlı ve konaklama vergili fiş: VKN ve BA/BS yalnızca ilk gider satırında, fiş dengeli', () => {
+  // %10 konaklama (matrah 12.000, KDV 1.200, konaklama v. 120) + %1 ürün (matrah 100, KDV 1) — sentetik
+  const otel = { id: 'g1', taxpayerId: 'm1', status: 'onaylandi', onayKaynak: 'kullanici',
+    fis: normalize({ merchant: 'Deneme Otel', date: '2026-12-05', receiptNo: '55', vkn: '1000134624', payment: 'kart',
+      totalCents: 1332000 + 10100, vatCents: 120000 + 100, kvCents: 12000,
+      vatLines: [{ rate: 10, baseCents: 1200000, vatCents: 120000 }, { rate: 1, baseCents: 10000, vatCents: 100 }] }) };
+  const h = lucaHazirla([otel], { ...MUKELLEF, accounts: { ...MUKELLEF.accounts, kv: '770.05' } }, { ...LUCA_EKRAN_SABLONU, babsDegeri: 'E' }, 1);
+  assert.deepEqual(h.haric, []);
+  const s = h.fisler[0].satirlar;
+  assert.deepEqual(s.map(x => x.hesapKodu), ['770.01', '770.01', '191.108.10', '191.108.01', '770.05', '102.01']);
+  assert.deepEqual(s.map(x => x.vkn), ['1000134624', '', '', '', '', '']);
+  assert.deepEqual(s.map(x => x.babs), ['E', '', '', '', '', '']);
+  assert.equal(s.reduce((a, x) => a + x.borc, 0), s.reduce((a, x) => a + x.alacak, 0));
+  assert.equal(s.at(-1).alacak, 1342100);
+  assert.equal(s[4].borc, 12000, 'konaklama vergisi ayrı satır');
+});
+
+test('Hesap adları: ayırıcısız satır bölünmez', () => {
+  assert.deepEqual(hesapAdlariOku('7701 Ad\n770.01Bitişik'), { '7701': 'Ad' });
+});

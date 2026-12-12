@@ -98,10 +98,13 @@ export function alanOner(baslik) {
 /**
  * Çıktıyı değiştiren seçenekler ve varsayılanları. Varsayılanlar v0.6 davranışını birebir korur;
  * eski kayıtlı şablonlar ve yedekler bu alanlar olmadan da aynı dosyayı üretir.
- *  gruplama:       'fis'  her fiş ayrı muhasebe fişi | 'gun' aynı günün fişleri tek muhasebe fişi | 'toplu' tüm seçim tek muhasebe fişi
+ *  gruplama:       'fis'  her fiş ayrı muhasebe fişi | 'gun' aynı günün fişleri tek muhasebe fişi
+ *                  | 'toplu' seçimdeki fişler tek muhasebe fişi — ay bazında (bir muhasebe fişi iki ayı/dönemi kapsamaz)
  *  aciklamaBicimi: 'ayrintili' "Satıcı - Fiş 12 (%20 KDV)" | 'sade' yalnızca satıcı adı
- *  vknSatiri:      'hepsi' VKN her satıra | 'gider' yalnızca gider (matrah) satırına
- *  babsDegeri:     BA/BS sütununa gider satırında yazılacak değer (LUCA şablonundaki değer; boşsa boş kalır)
+ *  vknSatiri:      'hepsi' VKN her satıra | 'gider' yalnızca fişin ilk gider (matrah) satırına
+ *  babsDegeri:     BA/BS sütununa fişin ilk gider satırında yazılacak değer (LUCA şablonundaki değer; boşsa boş kalır).
+ *                  Çok oranlı fişte birden fazla gider satırı olur; belge bir kez sayılsın diye yalnızca ilkine yazılır.
+ *                  LUCA'nın BA/BS'yi satırdan mı belgeden mi saydığı doğrulanmadı.
  */
 export const LUCA_SECENEK_VARSAYILAN = Object.freeze({ gruplama: 'fis', aciklamaBicimi: 'ayrintili', vknSatiri: 'hepsi', babsDegeri: '' });
 const secenek = s => ({ ...LUCA_SECENEK_VARSAYILAN, ...Object.fromEntries(Object.entries(s || {}).filter(([k, v]) => k in LUCA_SECENEK_VARSAYILAN && v !== undefined && v !== null)) });
@@ -171,7 +174,8 @@ export function sablonDurumu(s) {
 export function hesapAdlariOku(metin) {
   const out = {};
   for (const satir of String(metin || '').split(/\r?\n/)) {
-    const m = satir.trim().match(/^([0-9]{3}(?:[.\-][0-9A-Za-z]+)*)\s*[\t;=]?\s*(.+)$/);
+    // Kod ile ad arasında ayırıcı zorunlu: "7701 Ad" 770 + "1 Ad" diye bölünmez, kod 7701 olur.
+    const m = satir.trim().match(/^([0-9]{3,}(?:[.\-][0-9A-Za-z]+)*)(?:\s*[\t;=]\s*|\s+)(.+)$/);
     if (m && m[2].trim()) out[m[1]] = m[2].trim().slice(0, 120);
   }
   return out;
@@ -197,7 +201,7 @@ export function lucaHazirla(kayitlar, mukellef, sablon, baslangicNo) {
     if (!r.fis.date) { haric.push({ id: r.id, neden: 'Fiş tarihi yok.' }); continue; }
     let ys;
     try { ys = yevmiyeSatirlari(r.fis, h, r.expenseAccount); } catch (e) { haric.push({ id: r.id, neden: e.message }); continue; }
-    const anahtar = o.gruplama === 'toplu' ? 'toplu' : o.gruplama === 'gun' ? r.fis.date : r.id;
+    const anahtar = o.gruplama === 'toplu' ? 'ay:' + r.fis.date.slice(0, 7) : o.gruplama === 'gun' ? r.fis.date : r.id;
     if (!gruplar.has(anahtar)) gruplar.set(anahtar, []);
     gruplar.get(anahtar).push({ r, ys });
     dahil.push(r.id);
@@ -215,15 +219,18 @@ export function lucaHazirla(kayitlar, mukellef, sablon, baslangicNo) {
     const satirlar = [];
     for (const { r, ys } of grup) {
       const f = r.fis;
+      let ilkGider = true;
       for (const s of ys) {
         const giderSatiri = s.tur === 'gider';
+        const belgeSatiri = giderSatiri && ilkGider; // VKN (gider modunda) ve BA/BS yalnızca bu satırda
+        if (giderSatiri) ilkGider = false;
         satirlar.push({
           fisNo: no, fisTarihi, fisAciklama: fisAciklama.slice(0, 250), hesapKodu: s.hesap, hesapAdi: adlar[s.hesap] || '',
           evrakNo: f.receiptNo || '', evrakTarihi: f.date,
           aciklama: (o.aciklamaBicimi === 'sade' ? (f.merchant || 'Gider') : s.aciklama).slice(0, 250),
           borc: s.borc, alacak: s.alacak, miktar: 0, belgeTuru: sablon?.belgeTuru || '',
-          vkn: o.vknSatiri === 'gider' && !giderSatiri ? '' : (f.vkn || ''), unvan: f.merchant || '', kdvOrani: s.oran ?? '',
-          babs: giderSatiri ? o.babsDegeri : '', giderSatiri, kayitId: r.id,
+          vkn: o.vknSatiri === 'gider' && !belgeSatiri ? '' : (f.vkn || ''), unvan: f.merchant || '', kdvOrani: s.oran ?? '',
+          babs: belgeSatiri ? o.babsDegeri : '', giderSatiri, belgeSatiri, kayitId: r.id,
         });
         borc += s.borc; alacak += s.alacak;
         if (s.tur === 'kdv') kdv += s.borc;

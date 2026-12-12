@@ -73,17 +73,18 @@ LUCA'nın "Excel'den fiş aktarımı" şablon dosyası uygulamaya yüklenir, sü
 
 | Ayar (LUCA şablonu ekranı) | Seçenekler | Varsayılan |
 |---|---|---|
-| Muhasebe fişi | her fiş ayrı · aynı günün fişleri tek fiş · seçilen tüm fişler tek fiş | her fiş ayrı |
+| Muhasebe fişi | her fiş ayrı · aynı günün fişleri tek fiş · seçilen fişler tek fiş (ay bazında; bir muhasebe fişi iki ayı kapsamaz) | her fiş ayrı |
 | Satır açıklaması | satıcı · fiş no · oran · yalnızca satıcı adı | ayrıntılı |
-| VKN/TCKN yazılacak satır | her satır · yalnızca gider satırı | her satır |
-| BA/BS değeri | gider satırına yazılacak değer (LUCA şablonundaki değer) | boş |
+| VKN/TCKN yazılacak satır | her satır · yalnızca fişin ilk gider satırı | her satır |
+| BA/BS değeri | fişin ilk gider satırına yazılacak değer (LUCA şablonundaki değer) | boş |
 
-- **"LUCA Fiş Detayı düzeniyle başla"**: LUCA ekranının sütunlarını (Hesap Kodu, Hesap Adı, Evrak No, Evrak Tarihi, BT, TC/Vergi No, Açıklama, Borç, Alacak, Miktar, BaBs) ve örnek fişin düzenini (tek muhasebe fişi, satıcı adı açıklama, VKN ve BaBs yalnızca gider satırında, BT "YZ") hazır getirir. Bu düzen **doğrulanmamıştır**; Excel aktarım şablonu ekrandan farklı olabilir.
+- **"LUCA Fiş Detayı düzeniyle başla"**: LUCA ekranının sütunlarını (Hesap Kodu, Hesap Adı, Evrak No, Evrak Tarihi, BT, TC/Vergi No, Açıklama, Borç, Alacak, Miktar, BaBs) ve örnek fişin düzenini (tek muhasebe fişi, satıcı adı açıklama, VKN yalnızca gider satırında, BT "YZ") hazır getirir. LUCA örneğinde BaBs kutusu gider satırında işaretliydi; Excel'de bunun hangi değerle yazıldığı bilinmediği için BA/BS değeri boş gelir, şablondaki değer girilmelidir. Bu düzen **doğrulanmamıştır**; Excel aktarım şablonu ekrandan farklı olabilir.
+- Çok oranlı fişte (ör. otel: %10 konaklama + %1 ürün) birden fazla gider satırı olur; VKN (gider modunda) ve BA/BS yalnızca ilk gider satırına yazılır, böylece belge bir kez sayılır. LUCA'nın BA/BS'yi satırdan mı belgeden mi saydığı doğrulanmadı.
 - **Hesap adları**: Mükellef ekranında her hesabın adı yazılabilir ya da LUCA hesap planından iki sütun yapıştırılabilir; "Hesap Adı" sütunu buradan doldurulur.
 - **LUCA önizleme**: Dışa aktar ekranında, dosyaya girecek satırlar LUCA Fiş Detayı görünümünde gösterilir (şablon onaylı olmasa da); fiş başına toplam, 191 toplamı, borç/alacak dengesi ve adı tanımlı olmayan hesaplar.
 - **50 fiş sınırı**: LUCA bir yüklemede en çok 50 fiş kabul ettiği için (masaüstü ALPELLO ile aynı) dosyalar 50 muhasebe fişinde bölünür ve sırayla numaralanır.
 - **Onay**: Çıktıyı değiştiren her ayar (sütunlar, tarih/tutar biçimi, belge türü, gruplama, açıklama, VKN satırı, BA/BS) değişince şablon onayı düşer. v0.6'daki bir hata da giderildi: onaylı şablon aynı sayfada düzenlenmeye devam edildiğinde kayıtlı şablon da değişiyor ve onay düşmüyordu.
-- Toplu muhasebe fişinin tarihi seçimdeki son fiş tarihidir; her satırın evrak tarihi kendi fişinin tarihidir. Sıfır tutarlar (borç ya da alacak tarafı) v0.6'daki gibi boş hücre olarak yazılır.
+- Toplu muhasebe fişinin tarihi o aydaki son fiş tarihidir; her satırın evrak tarihi kendi fişinin tarihidir. Sıfır tutarlar (borç ya da alacak tarafı) v0.6'daki gibi boş hücre olarak yazılır.
 
 LUCA'nın resmi Excel aktarım şablonuyla gerçek aktarım **hâlâ test edilmedi**.
 
@@ -91,7 +92,7 @@ LUCA'nın resmi Excel aktarım şablonuyla gerçek aktarım **hâlâ test edilme
 
 ### v0.7
 
-- `npm test` — 30 birim testi geçti: v0.2'den kurtarılan 21 test (v0.6 kodu üzerinde) + 9 yeni LUCA testi (ekran örneğiyle satır satır eşleşme, gruplama, 50 fiş bölme, onay imzası, hesap adları, formül enjeksiyonu). v0.6'nın 47 testi ve `tests/tools/` ölçüm araçları depoya yüklenmemişti; kurtarılamadı.
+- `npm test` — 33 birim testi geçti: depodaki v0.2 paketinden (`Alpello-v0.2.bundle`) geri alınan 21 test (v0.6 kodu üzerinde) + 12 yeni LUCA testi (ekran örneğiyle tutar ve hesap eşleşmesi, gruplama ve ay sınırı, çok oranlı/konaklama vergili fiş, 50 fiş bölme, onay imzası, hesap adları, formül enjeksiyonu). v0.6'nın 47 testi ve `tests/tools/` ölçüm araçları bu depoya hiç yüklenmemiş; v0.6'yı geliştiren ortamda duruyor olabilirler.
 - Uygulama içinden (Chrome, iPhone ekran boyutu): mükellef + hesap adları kaydı, LUCA Fiş Detayı düzeni, önizleme (9 satır, 191 toplam 267,48, borç/alacak 3.000,00), onaysız şablonda dosya düğmesinin kapalı olması, ayar değişince onayın düşmesi, onaylı şablonla dosya üretimi; konsolda hata yok. Üretilen .xlsx openpyxl ile okundu: tutarlar sayı, tarihler tarih, "=" ile başlayan satıcı adı metin.
 - `tests/e2e.py` bu turda çalıştırılmadı (gerçek fiş fotoğrafları ve Python Playwright gerekir).
 
