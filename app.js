@@ -12,7 +12,7 @@ import { csvOlustur, excelOlustur, lucaOlustur, lucaHazirla, sablonDurumu, sablo
 import { xlsxBasliklar } from './xlsx.js';
 
 import { PdfYazici, parcala } from './archive.js';
-const SURUM = '0.7.1';
+const SURUM = '0.7.2';
 const SAYFA = 60;
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -218,12 +218,12 @@ async function kilitle() {
 
 // ------------------------------------------------------------------ alma ve okuma kuyruğu
 let almaZinciri = Promise.resolve();
-function dosyalariAl(dosyalar) {
+function dosyalariAl(dosyalar, partiId = yeniId()) {
  const mk = D.ayar.aktifMukellef;
- const task = almaZinciri.then(()=>dosyalariKaydet(dosyalar,mk));
+ const task = almaZinciri.then(()=>dosyalariKaydet(dosyalar,mk,partiId));
  almaZinciri=task.catch(e=>bildir(e.message,5000)); return task;
 }
-async function dosyalariKaydet(dosyalar,mk) {
+async function dosyalariKaydet(dosyalar,mk,partiId) {
   if (!mk || !mukellef(mk)) {
     bildir('Önce üstten bir mükellef seçin ya da ekleyin.', 3500);
     if (!D.mukellefler.length) ekran('mukellef');
@@ -242,7 +242,7 @@ async function dosyalariKaydet(dosyalar,mk) {
       const foto = await gorselHazirla(d);
       const r = {
         id: yeniId(), taxpayerId: mk, status: 'bekliyor', fis: normalize({}), raw: '', note: '',
-        created: new Date().toISOString(), source: 'ocr', hasPhoto: true, fileHash: h, fileName: d.name || '',
+        created: new Date().toISOString(), source: 'ocr', hasPhoto: true, fileHash: h, fileName: d.name || '', partiId,
       };
       await kayitYaz(r, foto);
       eklenen++;
@@ -282,8 +282,9 @@ async function kuyrukCalistir() {
   }
   // Sıra bittiyse ve otomatik PDF açıksa: bu partide okunan fişlerin A4 PDF'i
   const bekleyen = D.kayitlar.some(x => x.status === 'bekliyor' || x.status === 'okunuyor');
-  if (!bekleyen && D.parti?.size && D.ayar.otomatikPdf !== false && !store.kilitli() && !D.kuyrukDurdu) {
+  if (!bekleyen && D.parti?.size && !store.kilitli() && !D.kuyrukDurdu) {
     const ids = [...D.parti]; D.parti = new Set();
+    if (D.ayar.otomatikPdf === false) return;
     const l = D.kayitlar.filter(x => ids.includes(x.id) && x.hasPhoto);
     if (l.length) {
       try {
@@ -434,6 +435,44 @@ function kuyrukCiz() {
       : aktif.length ? `Sırada ${aktif.length} fiş var.` : 'Bekleyen fiş yok.';
 }
 
+function sonPartiKayitlari() {
+  const mk = D.ayar.aktifMukellef;
+  const kayitlar = D.kayitlar.filter(r => r.partiId && (!mk || r.taxpayerId === mk));
+  const son = kayitlar.reduce((a, r) => !a || r.created >= a.created ? r : a, null);
+  return son ? kayitlar.filter(r => r.partiId === son.partiId).sort((a, b) => a.created.localeCompare(b.created)) : [];
+}
+
+function seriListeCiz() {
+  const kayitlar = sonPartiKayitlari();
+  const el = $('#seriSonuc');
+  el.hidden = !kayitlar.length;
+  $('#btnSonSeri').hidden = !kayitlar.length;
+  if (!kayitlar.length) return;
+  const bekleyen = kayitlar.filter(r => ['okunuyor', 'bekliyor'].includes(r.status)).length;
+  const hazir = kayitlar.filter(r => r.status === 'onaylandi').length;
+  const istisna = kayitlar.length - bekleyen - hazir;
+  $('#seriOzet').textContent = `${kayitlar.length} belge · ${hazir} hazır${bekleyen ? ` · ${bekleyen} okunuyor` : ''}${istisna ? ` · ${istisna} kontrol gerekiyor` : ''}`;
+  $('#btnSeriAktar').disabled = bekleyen > 0;
+  $('#btnSeriTopluOnay').hidden = bekleyen > 0 || !kayitlar.some(r => r.status === 'kontrol' && !kayitUyarilari(r).length);
+  const t = f => f == null ? '–' : tl(f);
+  const tablo = $('#seriTablo');
+  tablo.innerHTML = kayitlar.map(r => {
+    const f = r.fis;
+    return `<tr><th scope="row">${esc(f.merchant || r.fileName || 'Fiş')}<small>${esc(f.receiptNo || '–')} · ${tarihTR(f.date) || '–'}</small></th>
+      <td>${t(matrah(f))}</td><td>${t(f.vatCents)}${f.vatLines.length ? `<small>${f.vatLines.map(x => '%' + esc(x.rate)).join(' / ')}</small>` : ''}</td>
+      <td>${t(f.totalCents)}</td><td>${r.status === 'onaylandi' ? 'Hazır' : DURUM[r.status]}</td></tr>`;
+  }).join('');
+}
+
+async function uyarisizlariOnayla(kayitlar) {
+  const uygun = kayitlar.filter(r => r.status === 'kontrol' && !kayitUyarilari(r).length);
+  if (!uygun.length) return bildir('Uyarısı olmayan ve onay bekleyen belge yok.');
+  if (!await onayla(`Uyarısı olmayan ${uygun.length} belge topluca onaylansın mı?`)) return;
+  for (const r of uygun) await kayitYaz({ ...r, status: 'onaylandi', approvedAt: new Date().toISOString() });
+  listeCiz();
+  bildir(`${uygun.length} belge onaylandı.`);
+}
+
 ocr.dinleyici = (metin, oran) => { D.ocrMetin = metin; D.ocrOran = oran; kuyrukCiz(); };
 
 // ------------------------------------------------------------------ fiş listesi
@@ -476,6 +515,7 @@ async function kucukYukle(el) {
 }
 
 function listeCiz() {
+  seriListeCiz();
   const l = filtrelenmis();
   D.detayListe = l.map(r => r.id);
   const t = l.reduce((a, r) => a + (r.fis.totalCents || 0), 0), k = l.reduce((a, r) => a + (r.fis.vatCents || 0), 0);
@@ -681,10 +721,12 @@ async function paylas(dosyalar) {
 }
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
-function aktarAc() {
+function aktarAc(parti = []) {
   const F = $('#aktarFormu');
-  secenekler(F.taxpayerId, D.ayar.aktifMukellef, 'Tüm mükellefler');
-  F.bas.value = D.filtre.bas; F.bit.value = D.filtre.bit;
+  D.aktarParti = parti[0]?.partiId || null;
+  secenekler(F.taxpayerId, parti[0]?.taxpayerId || D.ayar.aktifMukellef, 'Tüm mükellefler');
+  F.bas.value = D.aktarParti ? '' : D.filtre.bas; F.bit.value = D.aktarParti ? '' : D.filtre.bit;
+  $('#aktarKapsam').hidden = !D.aktarParti;
   $('#lucaRapor').innerHTML = '';
   $('#lucaOnizleme').hidden = true; $('#lucaOnizleme').innerHTML = '';
   aktarBilgi();
@@ -693,7 +735,7 @@ function aktarAc() {
 function aktarKayitlari(hepsi = false) {
   const F = $('#aktarFormu');
   const mk = F.taxpayerId.value, bas = F.bas.value, bit = F.bit.value, onayli = F.sadeceOnayli.checked && !hepsi;
-  return D.kayitlar.filter(r => (!mk || r.taxpayerId === mk) && (!bas || (r.fis.date && r.fis.date >= bas)) && (!bit || (r.fis.date && r.fis.date <= bit)) &&
+  return D.kayitlar.filter(r => (!D.aktarParti || r.partiId === D.aktarParti) && (!mk || r.taxpayerId === mk) && (!bas || (r.fis.date && r.fis.date >= bas)) && (!bit || (r.fis.date && r.fis.date <= bit)) &&
     (onayli ? r.status === 'onaylandi' : r.status === 'onaylandi' || r.status === 'kontrol'));
 }
 function aktarBilgi() {
@@ -891,15 +933,16 @@ function ekran(ad) {
   $$('.alt-menu button').forEach(b => b.classList.toggle('secili', b.dataset.ekran === ad));
   if (ad === 'fisler') listeCiz();
   if (ad === 'ekle') kuyrukCiz();
+  if (ad === 'ekle' || ad === 'fisler') seriListeCiz();
   if (ad === 'ayarlar') ayarlarCiz();
   window.scrollTo(0, 0);
 }
 
-function hepsiniCiz() { mukellefleriCiz(); listeCiz(); kuyrukCiz(); bantlariCiz(); ayarlarCiz(); }
+function hepsiniCiz() { mukellefleriCiz(); listeCiz(); kuyrukCiz(); seriListeCiz(); bantlariCiz(); ayarlarCiz(); }
 
 let stream = null, kameraNesil = 0;
 function kameraKapat() { kameraNesil++; if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; $('#seriVideo').srcObject = null; $('#seriPanel').hidden = true; $('#seriAc').hidden = false; $('#aktifMukellef').disabled = false; }
-let seriSayisi = 0;
+let seriSayisi = 0, kameraPartiId;
 
 /**
  * Otomatik çekim: video küçük kareler halinde incelenir (yaklaşık 2,5 kare/sn). Fiş algılanır ve köşeleri
@@ -960,6 +1003,7 @@ async function kameraAc() {
     $('#seriAc').hidden = true;
     $('#aktifMukellef').disabled = true;
     seriSayisi = 0;
+    kameraPartiId = yeniId();
     $('#seriSayac').textContent = `${mukellefAdi(D.ayar.aktifMukellef)} · Fişi çerçeveye yerleştirin.`;
     await $('#seriVideo').play();
     otoCekimBaslat(n);
@@ -972,6 +1016,7 @@ async function kameraCek() {
   const b = $('#seriCek'), v = $('#seriVideo');
   if (!stream || !v.videoWidth || b.disabled) return;
   b.disabled = true;
+  const partiId = kameraPartiId;
   const c = document.createElement('canvas');
   try {
     c.width = v.videoWidth; c.height = v.videoHeight;
@@ -981,7 +1026,7 @@ async function kameraCek() {
     const f = $('#seriFlas'); f.classList.add('aktif'); setTimeout(() => f.classList.remove('aktif'), 60);
     seriSayisi++;
     $('#seriSayac').textContent = `${seriSayisi} fiş çekildi · kaydediliyor ve sırayla okunuyor (${v.videoWidth}×${v.videoHeight})`;
-    await dosyalariAl([new File([blob], `seri-${Date.now()}.jpg`, { type: 'image/jpeg' })]);
+    await dosyalariAl([new File([blob], `seri-${Date.now()}.jpg`, { type: 'image/jpeg' })], partiId);
   } catch (e) { bildir(e.message, 5000); } finally { c.width = c.height = 0; b.disabled = false; }
 }
 
@@ -1105,14 +1150,20 @@ function bagla() {
   $('#bitTarih').addEventListener('change', e => { D.filtre.bit = e.target.value; listeCiz(); });
   $('#btnDahaFazla').addEventListener('click', () => { D.gosterilen += SAYFA; listeCiz(); });
   $('#fisListesi').addEventListener('click', e => { const b = e.target.closest('.fis'); if (b) detayAc(b.dataset.id); });
-  $('#btnTopluOnay').addEventListener('click', async () => {
-    const a = filtrelenmis().filter(r => r.status === 'kontrol' && kayitUyarilari(r).length === 0);
-    if (!a.length) return bildir('Hiç uyarısı olmayan, onay bekleyen fiş yok.');
-    if (!await onayla(`Hiç uyarısı olmayan ${a.length} fiş onaylansın mı? Görselle karşılaştırmanız önerilir.`)) return;
-    for (const r of a) await kayitYaz({ ...r, status: 'onaylandi', approvedAt: new Date().toISOString() });
-    listeCiz(); bildir(`${a.length} fiş onaylandı.`);
+  $('#btnTopluOnay').addEventListener('click', () => uyarisizlariOnayla(filtrelenmis()));
+  $('#btnSeriTopluOnay').addEventListener('click', () => uyarisizlariOnayla(sonPartiKayitlari()));
+  $('#btnAktar').addEventListener('click', () => aktarAc());
+  $('#btnSonSeri').addEventListener('click', () => {
+    ekran('ekle');
+    $('#seriSonuc').scrollIntoView({ block: 'start' });
   });
-  $('#btnAktar').addEventListener('click', aktarAc);
+  $('#btnSeriAktar').addEventListener('click', () => {
+    const son = sonPartiKayitlari();
+    if (!son.length) return;
+    aktarAc(son);
+    $('#lucaOnizleme').hidden = false;
+    lucaOnizlemeCiz();
+  });
 
   // detay
   $('#gorselKutu').addEventListener('click', () => $('#gorselKutu').classList.toggle('buyuk'));

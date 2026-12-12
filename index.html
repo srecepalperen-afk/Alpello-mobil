@@ -62,6 +62,7 @@
     </div>
     <div class="buton-satir">
       <button class="btn" id="btnAktar">Excel / CSV / LUCA</button>
+      <button class="btn" id="btnSonSeri" hidden>Son fiş serisi</button>
       <button class="btn" id="btnTopluOnay">Uyarısızları onayla</button>
     </div>
     <ul class="liste" id="fisListesi"></ul>
@@ -90,6 +91,18 @@
       </div>
     </div>
     <button class="btn tam" id="btnElle">Elle fiş ekle (fotoğrafsız)</button>
+    <section id="seriSonuc" class="kart seri-sonuc" hidden>
+      <h2>Son fiş serisi</h2>
+      <p id="seriOzet" class="kucuk" aria-live="polite"></p>
+      <div class="lo-kaydir">
+        <table class="lo">
+          <thead><tr><th scope="col">Belge</th><th scope="col">Matrah</th><th scope="col">KDV</th><th scope="col">Toplam</th><th scope="col">Durum</th></tr></thead>
+          <tbody id="seriTablo"></tbody>
+        </table>
+      </div>
+      <button class="btn tam" id="btnSeriTopluOnay" hidden>Uyarısız belgeleri topluca onayla</button>
+      <button class="btn birincil tam" id="btnSeriAktar">Serinin LUCA satırları ve Excel</button>
+    </section>
     <p class="kucuk">Seçilen fotoğraflar önce cihaza kaydedilir, sonra sırayla otomatik okunur. Uygulama kapansa bile okunmamış fişler kaybolmaz; yeniden açınca okuma kaldığı yerden sürer. Okuma tamamen telefonda yapılır, internet ve ücretli servis gerekmez.</p>
     <div class="kuyruk-ust">
       <h2>Okuma sırası</h2>
@@ -249,6 +262,7 @@
       <div class="iki"><label>Başlangıç <input name="bas" type="date"></label><label>Bitiş <input name="bit" type="date"></label></div>
       <label class="onay"><input type="checkbox" name="sadeceOnayli" checked> Sadece onaylı fişler</label>
       <p id="aktarBilgi" class="not"></p>
+      <p id="aktarKapsam" class="kucuk" hidden>Yalnızca son yüklediğiniz serideki belgeler.</p>
       <button type="button" class="btn birincil tam" id="btnExcel">Excel (.xlsx)</button>
       <button type="button" class="btn tam" id="btnCsv">CSV (v0.1 uyumlu)</button>
       <button type="button" class="btn tam" id="btnLucaOnizle">LUCA önizleme (Fiş Detayı görünümü)</button>

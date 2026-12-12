@@ -119,6 +119,10 @@ details summary { cursor: pointer; color: var(--ana); font-weight: 600; padding:
 .gezinti { display: flex; justify-content: space-between; }
 
 .uyarilar { display: grid; gap: 6px; margin: 10px 0; }
+.seri-sonuc { margin-top: 10px; }
+.seri-sonuc .lo th[scope="row"] { text-align: left; white-space: normal; }
+.seri-sonuc .lo small { display: block; color: var(--soluk); font-weight: 400; }
+.seri-sonuc td:nth-child(n+2):nth-child(-n+4) { text-align: right; font-variant-numeric: tabular-nums; }
 .luca-ozet, .luca-fis { background: var(--kart); border-radius: 12px; }
 .luca-ozet { background: var(--ana-acik); padding: 12px; }
 .luca-fis summary { cursor: pointer; font-weight: 700; padding: 12px; }
@@ -196,7 +200,8 @@ details summary { cursor: pointer; color: var(--ana); font-weight: 600; padding:
 table.lo { border-collapse: collapse; font-size: 12.5px; min-width: 760px; width: 100%; font-variant-numeric: tabular-nums; }
 table.lo th, table.lo td { padding: 5px 7px; border-bottom: 1px solid var(--cizgi); text-align: left; white-space: nowrap; }
 table.lo th { font-weight: 650; color: var(--soluk); background: var(--zemin, transparent); }
-table.lo .sag { text-align: right; }
+table.lo .sag, .seri-sonuc table.lo td:nth-child(n+2):nth-child(-n+4) { text-align: right; }
+.seri-sonuc table.lo { min-width: 340px; }
 table.lo tfoot td { font-weight: 700; border-bottom: 0; }
 table.lo tr.lo-gider td { background: rgba(120, 160, 60, .08); }
 .lo-bos { color: var(--soluk); }
