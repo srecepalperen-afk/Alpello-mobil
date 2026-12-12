@@ -677,20 +677,20 @@ export function yevmiyeSatirlari(f, hesaplar, giderOzel) {
     L.forEach((x, i) => {
       const m = i === L.length - 1 ? kalan : (x.baseCents ?? Math.round(x.vatCents * 100 / x.rate));
       kalan -= m;
-      s.push({ hesap: gider, aciklama: `${ac} (%${x.rate} matrah)`, borc: m, alacak: 0, oran: x.rate });
+      s.push({ hesap: gider, aciklama: `${ac} (%${x.rate} matrah)`, borc: m, alacak: 0, oran: x.rate, tur: 'gider' });
     });
   } else {
-    s.push({ hesap: gider, aciklama: ac, borc: matrahToplam, alacak: 0, oran: L[0]?.rate ?? null });
+    s.push({ hesap: gider, aciklama: ac, borc: matrahToplam, alacak: 0, oran: L[0]?.rate ?? null, tur: 'gider' });
   }
   let kdvKalan = vat;
   L.forEach((x, i) => {
     const k = i === L.length - 1 ? kdvKalan : x.vatCents;
     kdvKalan -= k;
-    s.push({ hesap: kdvHesap(x.rate), aciklama: `${ac} (%${x.rate} KDV)`, borc: k, alacak: 0, oran: x.rate });
+    s.push({ hesap: kdvHesap(x.rate), aciklama: `${ac} (%${x.rate} KDV)`, borc: k, alacak: 0, oran: x.rate, tur: 'kdv' });
   });
   // Alıcı için konaklama vergisi indirilemez; gider niteliğindedir (ayrı hesap tanımlıysa oraya)
-  if (kv > 0) s.push({ hesap: h.kv || gider, aciklama: `${ac} (konaklama vergisi)`, borc: kv, alacak: 0, oran: null });
-  s.push({ hesap: kasa, aciklama: ac, borc: 0, alacak: f.totalCents, oran: null });
+  if (kv > 0) s.push({ hesap: h.kv || gider, aciklama: `${ac} (konaklama vergisi)`, borc: kv, alacak: 0, oran: null, tur: 'kv' });
+  s.push({ hesap: kasa, aciklama: ac, borc: 0, alacak: f.totalCents, oran: null, tur: 'odeme' });
   const b = s.reduce((a, x) => a + x.borc, 0), a = s.reduce((t, x) => t + x.alacak, 0);
   if (b !== a) throw new Error('Borç/alacak dengesi kurulamadı.');
   if (s.some(x => x.borc < 0)) throw new Error('Matrah dağılımı negatif çıktı; KDV satırlarını kontrol edin.');

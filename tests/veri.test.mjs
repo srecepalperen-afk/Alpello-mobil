@@ -76,7 +76,7 @@ test('LUCA şablon başlıkları okunur (sıkıştırılmış .xlsx)', async () 
   const { basliklar, ornek } = await xlsxBasliklar(buf);
   assert.deepEqual(basliklar.slice(0, 4), ['Fiş No', 'Fiş Tarihi', 'Fiş Açıklama', 'Hesap Kodu']);
   assert.equal(ornek[3], '770.01');
-  assert.deepEqual(basliklar.map(alanOner), ['fisNo', 'fisTarihi', 'fisAciklama', 'hesapKodu', 'evrakNo', 'evrakTarihi', 'aciklama', 'borc', 'alacak', 'bos', 'belgeTuru']);
+  assert.deepEqual(basliklar.map(alanOner), ['fisNo', 'fisTarihi', 'fisAciklama', 'hesapKodu', 'evrakNo', 'evrakTarihi', 'aciklama', 'borc', 'alacak', 'miktar', 'belgeTuru']);
 });
 
 test('Excel, CSV ve LUCA', async () => {
