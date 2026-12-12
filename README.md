@@ -1,19 +1,13 @@
-# ALPELLO Mobil — v0.6
+# ALPELLO Mobil — v0.6.1
 
 iPhone'da Safari'den açılıp ana ekrana uygulama olarak eklenen fiş tarama, arşiv ve muhasebe hazırlığı uygulaması (PWA).
 Sunucu, ücretli API veya hesap gerektirmez. Fotoğraflar, OCR ve veriler tamamen telefonda kalır.
 
-## Yayınlama (GitHub Pages) — 404 hatasının çözümü
+## GitHub Pages
 
-Depoda `index.html` ana dizinde ve `.nojekyll` mevcut; 404'ün nedeni Pages'in **açılmamış** olmasıdır.
+Uygulamayı [Alpello Mobil yayın adresinden](https://srecepalperen-afk.github.io/Alpello-mobil/) açın. Yayın, `main` dalının kök dizinindeki dosyaları kullanır.
 
-1. Depo → **Settings → Pages**
-2. **Build and deployment → Source: Deploy from a branch**
-3. **Branch: `main`**, klasör **`/ (root)`** → **Save**
-4. **Actions** sekmesinde "pages build and deployment" işi yeşil olana kadar bekleyin (1–5 dk).
-5. Pages ekranında görünen adresi açın: `https://srecepalperen-afk.github.io/Alpello-mobil/`
-
-Uygulama dosyaları internet varken her açılışta güncel sürümden alınır (önce ağ, yoksa önbellek); güncelleme sonrası eski görünüm kalırsa uygulamayı tamamen kapatıp yeniden açın.
+Yeni sürümün uygulama dosyaları internet varken birlikte indirilir. Yeni sürüme geçmek için uygulamayı ve açık Safari sekmelerini kapatıp yeniden açın. İndirilmiş sürüm çevrimdışı açılabilir.
 
 ## iPhone'a kurulum
 
@@ -125,13 +119,11 @@ Uygulamanın içinden (Chrome, iPhone ekran boyutu) aynı 4 fotoğraf: 31 kayıt
 Derleme adımı yoktur; uygulama dosyaları ana dizindedir (iPhone'dan GitHub'a yüklenebilmesi için klasör kullanılmadı).
 
 ```
-npm test                                                     # birim testleri (Node 20+)
+npm test                                                     # çevrimdışı sürüm testleri (Node 20+)
 python3 -m http.server 8000                                  # yerel çalıştırma
-SAHTE_KAMERA=kare.mjpeg python3 tests/e2e.py <v0.1> <fis> [chrome]   # uçtan uca (Playwright)
-python3 tests/tools/sentetik_fis.py <klasör> [tohum] [sertlik]       # sentetik fiş fotoğrafları
-node tests/tools/ocr_olcum.mjs <pgm-klasörü> <dogru.json> <tessdata> eski yeni:6   # OCR doğruluk ölçümü
-node tests/tools/gercek_olcum.mjs <pgm-klasörü> <dogru.json> <tessdata> [1]      # gerçek fotoğraflarla uçtan uca ölçüm
 ```
+
+Yukarıdaki v0.5 ve v0.6 ölçüm sonuçları önceki geliştirme çalışmalarına aittir. Bu depoda mevcut otomatik testler çevrimdışı uygulama dosyalarının kurulmasını, sunulmasını ve temizlenmesini kapsar.
 
 | Dosya | Görev |
 |---|---|

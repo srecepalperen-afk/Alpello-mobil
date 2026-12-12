@@ -1,22 +1,25 @@
 // ALPELLO Mobil — çevrimdışı çalışma
-// Uygulama dosyaları: önce ağ (güncel sürüm), olmazsa önbellek.
+// Her uygulama oturumu, etkin işçinin birlikte indirdiği sürümü kullanır.
 // Büyük OCR dosyaları (.wasm, .traineddata) OCR işçisi tarafından ayrı önbellekte tutulur.
 'use strict';
-const SURUM = 'alpello-kabuk-v0.6.0';
+const SURUM = 'alpello-kabuk-v0.6.1';
 const KABUK = [
   './', './index.html', './app.css', './app.js', './archive.js', './parser.js', './store.js', './crypto.js', './ocr.js', './ocr-worker.js', './onisleme.js', './ocr-cekirdek.js',
   './xlsx.js', './export.js', './backup.js', './manifest.webmanifest', './icon.svg', './apple-touch-icon.png',
-  './icon-192.png', './icon-512.png', './tesseract-core-simd-lstm.js', './tesseract-core-lstm.js',
+  './icon-192.png', './icon-512.png', './icon-maskable-512.png', './favicon.ico',
+  './tesseract-core-simd-lstm.js', './tesseract-core-lstm.js',
 ];
+const KABUK_YOLLARI = new Set(KABUK.map(dosya => new URL(dosya, self.location.href).pathname));
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(SURUM).then(c => c.addAll(KABUK)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(SURUM).then(c => c.addAll(KABUK.map(dosya =>
+    new Request(new URL(dosya, self.location.href), { cache: 'reload' })))));
 });
 
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys()
-    .then(k => Promise.all(k.filter(x => x.startsWith('alpello-kabuk-') && x !== SURUM || x.startsWith('alpello-shell-')).map(x => caches.delete(x))))
-    .then(() => self.clients.claim()));
+    .then(k => Promise.all(k.filter(x => x !== SURUM &&
+      (x.startsWith('alpello-kabuk-') || x.startsWith('alpello-shell-'))).map(x => caches.delete(x)))));
 });
 
 self.addEventListener('fetch', e => {
@@ -24,10 +27,9 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  if (/\.(wasm|traineddata)$/.test(url.pathname)) return; // OCR işçisi kendi önbelleğini yönetir
-  e.respondWith(fetch(req).then(r => {
-    if (r.ok) { const k = r.clone(); e.waitUntil(caches.open(SURUM).then(c => c.put(req, k))); }
-    return r;
-  }).catch(async () => (await caches.match(req, { ignoreSearch: true })) ||
-    (req.mode === 'navigate' ? await caches.match('./index.html') : new Response('Çevrimdışı', { status: 503 }))));
+  if (!KABUK_YOLLARI.has(url.pathname)) return; // OCR modellerini işçisi yönetir.
+  e.respondWith(caches.open(SURUM).then(async c => {
+    const cached = await c.match(req, { ignoreSearch: true });
+    return cached || new Response('Uygulama dosyası önbellekte bulunamadı', { status: 503 });
+  }));
 });
