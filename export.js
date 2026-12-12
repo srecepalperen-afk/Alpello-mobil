@@ -98,7 +98,7 @@ export function alanOner(baslik) {
 /**
  * Çıktıyı değiştiren seçenekler ve varsayılanları. Varsayılanlar v0.6 davranışını birebir korur;
  * eski kayıtlı şablonlar ve yedekler bu alanlar olmadan da aynı dosyayı üretir.
- *  gruplama:       'fis'  her fiş ayrı muhasebe fişi | 'gun' aynı günün fişleri tek muhasebe fişi
+ *  gruplama:       'belge' her fiş ayrı muhasebe fişi ('fis' eşanlamlı) | 'gun' aynı günün fişleri tek muhasebe fişi
  *                  | 'toplu' seçimdeki fişler tek muhasebe fişi — ay bazında (bir muhasebe fişi iki ayı/dönemi kapsamaz)
  *  aciklamaBicimi: 'ayrintili' "Satıcı - Fiş 12 (%20 KDV)" | 'sade' yalnızca satıcı adı
  *  vknSatiri:      'hepsi' VKN her satıra | 'gider' yalnızca fişin ilk gider (matrah) satırına
@@ -106,24 +106,30 @@ export function alanOner(baslik) {
  *                  Çok oranlı fişte birden fazla gider satırı olur; belge bir kez sayılsın diye yalnızca ilkine yazılır.
  *                  LUCA'nın BA/BS'yi satırdan mı belgeden mi saydığı doğrulanmadı.
  */
-export const LUCA_SECENEK_VARSAYILAN = Object.freeze({ gruplama: 'fis', aciklamaBicimi: 'ayrintili', vknSatiri: 'hepsi', babsDegeri: '' });
-const secenek = s => ({ ...LUCA_SECENEK_VARSAYILAN, ...Object.fromEntries(Object.entries(s || {}).filter(([k, v]) => k in LUCA_SECENEK_VARSAYILAN && v !== undefined && v !== null)) });
+export const LUCA_SECENEK_VARSAYILAN = Object.freeze({ gruplama: 'belge', aciklamaBicimi: 'ayrintili', vknSatiri: 'hepsi', babsDegeri: '' });
+const GRUPLAMA = { belge: 'belge', fis: 'belge', gun: 'gun', toplu: 'toplu' };
+const secenek = s => {
+  const o = { ...LUCA_SECENEK_VARSAYILAN, ...Object.fromEntries(Object.entries(s || {}).filter(([k, v]) => k in LUCA_SECENEK_VARSAYILAN && v !== undefined && v !== null)) };
+  o.gruplama = GRUPLAMA[o.gruplama] || 'belge';
+  return o;
+};
 
 /** LUCA bir yüklemede en çok 50 fiş kabul eder (masaüstü ALPELLO ile aynı sınır); dosyalar 50 muhasebe fişinde bölünür. */
 export const LUCA_DOSYA_FIS_SINIRI = 50;
 
-/** Örnek şablon — DOĞRULANMAMIŞTIR; yalnızca başlangıç noktasıdır. */
+/** LUCA Excel Veri Aktarımı başlıklarına göre başlangıç ayarları (masaüstü ALPELLO ile aynı başlıklar). DOĞRULANMAMIŞTIR. */
 export const ORNEK_SABLON = {
   ad: 'Örnek (doğrulanmamış)',
   kaynak: 'ornek',
   kolonlar: [
-    ['FİŞ NO', 'fisNo'], ['FİŞ TARİHİ', 'fisTarihi'], ['FİŞ AÇIKLAMA', 'fisAciklama'], ['HESAP KODU', 'hesapKodu'],
-    ['EVRAK NO', 'evrakNo'], ['EVRAK TARİHİ', 'evrakTarihi'], ['DETAY AÇIKLAMA', 'aciklama'], ['BORÇ', 'borc'],
-    ['ALACAK', 'alacak'], ['BELGE TÜRÜ', 'belgeTuru'],
+    ['Fiş No', 'fisNo'], ['Fiş Tarihi', 'fisTarihi'], ['Fiş Açıklama', 'fisAciklama'], ['Hesap Kodu', 'hesapKodu'],
+    ['Evrak No', 'evrakNo'], ['Evrak Tarihi', 'evrakTarihi'], ['Detay Açıklama', 'aciklama'], ['Borç', 'borc'],
+    ['Alacak', 'alacak'], ['Miktar', 'bos'], ['Belge Türü', 'belgeTuru'],
+    ['Para Birimi', 'bos'], ['Kur', 'bos'], ['Döviz Tutar', 'bos'],
   ].map(([baslik, alan]) => ({ baslik, alan })),
-  tarihBicimi: 'tarih',
+  tarihBicimi: 'egik',
   tutarBicimi: 'sayi',
-  belgeTuru: 'Fiş',
+  belgeTuru: 'MF',
   onay: null,
 };
 
@@ -243,6 +249,21 @@ export function lucaHazirla(kayitlar, mukellef, sablon, baslangicNo) {
 }
 
 /**
+ * Belge başına önizleme (v0.6.2 arayüzü): her onaylı fiş için muhasebe fişi numarası ve yevmiye satırları.
+ * lucaHazirla ile aynı denetim ve gruplamayı kullanır.
+ * @returns {{ fisler: {id, no, fis, satirlar: {hesap, borc, alacak, oran}[]}[], haric, sonrakiNo }}
+ */
+export function lucaOnizle(kayitlar, mukellef, baslangicNo, sablon = {}) {
+  const h = lucaHazirla(kayitlar, mukellef, sablon, baslangicNo);
+  const kayit = Object.fromEntries(kayitlar.map(r => [r.id, r]));
+  const fisler = h.fisler.flatMap(f => f.kayitlar.map(id => ({
+    id, no: f.no, fis: kayit[id].fis,
+    satirlar: f.satirlar.filter(s => s.kayitId === id).map(s => ({ hesap: s.hesapKodu, borc: s.borc, alacak: s.alacak, oran: s.kdvOrani === '' ? null : s.kdvOrani })),
+  })));
+  return { fisler, haric: h.haric, sonrakiNo: h.sonrakiNo };
+}
+
+/**
  * LUCA aktarım dosyalarını hazırlar. Şablon onaylı olmalıdır. Her dosyada en çok 50 muhasebe fişi bulunur.
  * @returns {{ dosya: Uint8Array|null, dosyalar: {dosya: Uint8Array, ilkNo, sonNo, fisSayisi}[], dahil, haric, satirSayisi, sonrakiNo, fisSayisi }}
  */
@@ -251,7 +272,7 @@ export function lucaOlustur(kayitlar, mukellef, sablon, baslangicNo) {
   if (!d.hazir) throw new Error(d.neden);
   const h = lucaHazirla(kayitlar, mukellef, sablon, baslangicNo);
   const tutar = k => (k ? (sablon.tutarBicimi === 'metin' ? tl(k).replace(/\./g, '') : k) : null);
-  const tarih = t => (sablon.tarihBicimi === 'metin' ? tarihTR(t) : t);
+  const tarih = t => (sablon.tarihBicimi === 'egik' ? tarihTR(t).replaceAll('.', '/') : sablon.tarihBicimi === 'metin' ? tarihTR(t) : t);
   const deger = (s, alan) => {
     switch (alan) {
       case 'borc': case 'alacak': return tutar(s[alan]);
@@ -261,14 +282,14 @@ export function lucaOlustur(kayitlar, mukellef, sablon, baslangicNo) {
     }
   };
   const tip = alan => (alan === 'borc' || alan === 'alacak') && sablon.tutarBicimi !== 'metin' ? 'tutar'
-    : (alan === 'fisTarihi' || alan === 'evrakTarihi') && sablon.tarihBicimi !== 'metin' ? 'tarih'
+    : (alan === 'fisTarihi' || alan === 'evrakTarihi') && !['metin', 'egik'].includes(sablon.tarihBicimi) ? 'tarih'
       : alan === 'fisNo' || alan === 'miktar' ? 'sayi' : 'metin';
   const kolonlar = sablon.kolonlar.map(k => ({ baslik: k.baslik, tip: tip(k.alan), genislik: /ciklama/.test(k.alan) ? 34 : k.alan === 'hesapAdi' ? 30 : 14 }));
   const dosyalar = [];
   for (let i = 0; i < h.fisler.length; i += LUCA_DOSYA_FIS_SINIRI) {
     const parca = h.fisler.slice(i, i + LUCA_DOSYA_FIS_SINIRI);
     const satirlar = parca.flatMap(f => f.satirlar.map(s => sablon.kolonlar.map(k => deger(s, k.alan))));
-    dosyalar.push({ dosya: xlsxOlustur([{ ad: 'LUCA', kolonlar, satirlar }]), ilkNo: parca[0].no, sonNo: parca[parca.length - 1].no, fisSayisi: parca.length });
+    dosyalar.push({ dosya: xlsxOlustur([{ ad: 'Fiş Aktarım Şablon', kolonlar, satirlar }]), ilkNo: parca[0].no, sonNo: parca[parca.length - 1].no, fisSayisi: parca.length });
   }
   return { dosya: dosyalar[0]?.dosya || null, dosyalar, dahil: h.dahil, haric: h.haric, satirSayisi: h.satirSayisi, sonrakiNo: h.sonrakiNo, fisSayisi: h.fisler.length };
 }

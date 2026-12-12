@@ -3,17 +3,11 @@
 iPhone'da Safari'den açılıp ana ekrana uygulama olarak eklenen fiş tarama, arşiv ve muhasebe hazırlığı uygulaması (PWA).
 Sunucu, ücretli API veya hesap gerektirmez. Fotoğraflar, OCR ve veriler tamamen telefonda kalır.
 
-## Yayınlama (GitHub Pages) — 404 hatasının çözümü
+## GitHub Pages
 
-Depoda `index.html` ana dizinde ve `.nojekyll` mevcut; 404'ün nedeni Pages'in **açılmamış** olmasıdır.
+Uygulamayı [Alpello Mobil yayın adresinden](https://srecepalperen-afk.github.io/Alpello-mobil/) açın. Yayın, `main` dalının kök dizinindeki dosyaları kullanır.
 
-1. Depo → **Settings → Pages**
-2. **Build and deployment → Source: Deploy from a branch**
-3. **Branch: `main`**, klasör **`/ (root)`** → **Save**
-4. **Actions** sekmesinde "pages build and deployment" işi yeşil olana kadar bekleyin (1–5 dk).
-5. Pages ekranında görünen adresi açın: `https://srecepalperen-afk.github.io/Alpello-mobil/`
-
-Uygulama dosyaları internet varken her açılışta güncel sürümden alınır (önce ağ, yoksa önbellek); güncelleme sonrası eski görünüm kalırsa uygulamayı tamamen kapatıp yeniden açın.
+Yeni sürümün uygulama dosyaları internet varken birlikte indirilir. Yeni sürüme geçmek için uygulamayı ve açık Safari sekmelerini kapatıp yeniden açın. İndirilmiş sürüm çevrimdışı açılabilir.
 
 ## iPhone'a kurulum
 
@@ -31,6 +25,7 @@ Uygulama dosyaları internet varken her açılışta güncel sürümden alınır
 3. **Tüm kontrolleri geçen fişler otomatik onaylanır**; yalnızca şüpheli fişler "Kontrol" durumunda size sunulur.
 4. Bir parti okunup bitince **A4 PDF otomatik hazırlanır** (Ayarlar'dan kapatılabilir); bildirimden paylaşılır.
 5. **Excel / CSV / LUCA / A4 PDF** çıktıları "Fişler → Excel / CSV / LUCA" ekranından, mükellef, tarih ve onay filtresiyle alınır.
+   - **LUCA muhasebe önizlemesi**, seçili mükellef için tutarları, borç/alacak toplamını, hesap kodlarına göre satırları ve aktarım dışında kalan fişlerin nedenlerini gösterir. Excel dosyası için doğrulanmış LUCA şablonu gerekir.
 
 ## Fiş okuma (OCR) hattı
 
@@ -92,7 +87,7 @@ LUCA'nın resmi Excel aktarım şablonuyla gerçek aktarım **hâlâ test edilme
 
 ### v0.7
 
-- `npm test` — 33 birim testi geçti: depodaki v0.2 paketinden (`Alpello-v0.2.bundle`) geri alınan 21 test (v0.6 kodu üzerinde) + 12 yeni LUCA testi (ekran örneğiyle tutar ve hesap eşleşmesi, gruplama ve ay sınırı, çok oranlı/konaklama vergili fiş, 50 fiş bölme, onay imzası, hesap adları, formül enjeksiyonu). v0.6'nın 47 testi ve `tests/tools/` ölçüm araçları bu depoya hiç yüklenmemiş; v0.6'yı geliştiren ortamda duruyor olabilirler.
+- `npm test` — 40 test geçti: depodaki v0.2 paketinden (`Alpello-v0.2.bundle`) geri alınan 21 test (v0.6 kodu üzerinde), v0.6.2'nin çevrimdışı sürüm (4) ve LUCA temel (3) testleri ile 12 yeni LUCA testi (ekran örneğiyle tutar ve hesap eşleşmesi, gruplama ve ay sınırı, çok oranlı/konaklama vergili fiş, 50 fiş bölme, onay imzası, hesap adları, formül enjeksiyonu). v0.6'nın 47 testi ve `tests/tools/` ölçüm araçları bu depoya hiç yüklenmemiş; v0.6'yı geliştiren ortamda duruyor olabilirler.
 - Uygulama içinden (Chrome, iPhone ekran boyutu): mükellef + hesap adları kaydı, LUCA Fiş Detayı düzeni, önizleme (9 satır, 191 toplam 267,48, borç/alacak 3.000,00), onaysız şablonda dosya düğmesinin kapalı olması, ayar değişince onayın düşmesi, onaylı şablonla dosya üretimi; konsolda hata yok. Üretilen .xlsx openpyxl ile okundu: tutarlar sayı, tarihler tarih, "=" ile başlayan satıcı adı metin.
 - `tests/e2e.py` bu turda çalıştırılmadı (gerçek fiş fotoğrafları ve Python Playwright gerekir).
 
@@ -150,13 +145,11 @@ Uygulamanın içinden (Chrome, iPhone ekran boyutu) aynı 4 fotoğraf: 31 kayıt
 Derleme adımı yoktur; uygulama dosyaları ana dizindedir (iPhone'dan GitHub'a yüklenebilmesi için klasör kullanılmadı).
 
 ```
-npm test                                                     # birim testleri (Node 20+)
+npm test                                                     # çevrimdışı sürüm testleri (Node 20+)
 python3 -m http.server 8000                                  # yerel çalıştırma
-SAHTE_KAMERA=kare.mjpeg python3 tests/e2e.py <v0.1> <fis> [chrome]   # uçtan uca (Playwright)
-python3 tests/tools/sentetik_fis.py <klasör> [tohum] [sertlik]       # sentetik fiş fotoğrafları
-node tests/tools/ocr_olcum.mjs <pgm-klasörü> <dogru.json> <tessdata> eski yeni:6   # OCR doğruluk ölçümü
-node tests/tools/gercek_olcum.mjs <pgm-klasörü> <dogru.json> <tessdata> [1]      # gerçek fotoğraflarla uçtan uca ölçüm
 ```
+
+Yukarıdaki v0.5 ve v0.6 ölçüm sonuçları önceki geliştirme çalışmalarına aittir. Bu depoda mevcut otomatik testler çevrimdışı uygulama dosyalarının kurulmasını, sunulmasını ve temizlenmesini kapsar.
 
 | Dosya | Görev |
 |---|---|

@@ -721,7 +721,7 @@ function lucaCiz() {
   $('#sablonBelge').value = s.belgeTuru || '';
   $('#sablonNo').value = D.ayar.lucaNo || 1;
   const o = { ...LUCA_SECENEK_VARSAYILAN, ...s };
-  $('#sablonGruplama').value = o.gruplama; $('#sablonAciklama').value = o.aciklamaBicimi;
+  $('#sablonGruplama').value = o.gruplama === 'fis' ? 'belge' : o.gruplama; $('#sablonAciklama').value = o.aciklamaBicimi;
   $('#sablonVkn').value = o.vknSatiri; $('#sablonBabs').value = o.babsDegeri || '';
   const d = sablonDurumu(s);
   $('#sablonOnayDurum').innerHTML = s.onay ? `<b class="isaret ok">✓ Onaylı</b> — ${esc(tarihTR(s.onay.tarih.slice(0, 10)))}: ${esc(s.onay.not)}` : `<b class="isaret yok">Doğrulanmadı.</b> ${esc(d.hazir ? '' : d.neden)}`;
