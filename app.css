@@ -119,6 +119,17 @@ details summary { cursor: pointer; color: var(--ana); font-weight: 600; padding:
 .gezinti { display: flex; justify-content: space-between; }
 
 .uyarilar { display: grid; gap: 6px; margin: 10px 0; }
+.luca-ozet, .luca-fis { background: var(--kart); border-radius: 12px; }
+.luca-ozet { background: var(--ana-acik); padding: 12px; }
+.luca-fis summary { cursor: pointer; font-weight: 700; padding: 12px; }
+.luca-fis summary span, .luca-fis small, .luca-fis dt, .luca-ozet dt { color: var(--soluk); font-size: 12px; font-weight: 500; }
+.luca-fis summary span { margin-left: 6px; }
+.luca-belge { padding: 12px; border-top: 1px solid var(--cizgi, #d9e1e8); }
+.luca-ozet dl, .luca-fis dl { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 8px 0; }
+.luca-ozet dd, .luca-fis dd { margin: 2px 0 0; font-weight: 650; font-size: 14px; font-variant-numeric: tabular-nums; }
+.luca-fis table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.luca-fis th, .luca-fis td { padding: 7px 4px; text-align: right; border-bottom: 1px solid var(--cizgi, #d9e1e8); }
+.luca-fis th:first-child { text-align: left; }
 .u { padding: 8px 12px; border-radius: 10px; font-size: 14px; }
 .u-hata { background: var(--hata-z); color: var(--hata); }
 .u-uyari { background: var(--uyari-z); color: var(--uyari); }
