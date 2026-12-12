@@ -248,6 +248,8 @@
       <p id="aktarBilgi" class="not"></p>
       <button type="button" class="btn birincil tam" id="btnExcel">Excel (.xlsx)</button>
       <button type="button" class="btn tam" id="btnCsv">CSV (v0.1 uyumlu)</button>
+      <button type="button" class="btn tam" id="btnLucaOnizle">LUCA muhasebe önizlemesi</button>
+      <div id="lucaOnizleme" class="uyarilar" aria-live="polite"></div>
       <button type="button" class="btn tam" id="btnLuca">LUCA aktarım dosyası</button>
       <p id="lucaKapi" class="kucuk"></p>
       <h3>A4 PDF arşivi</h3>
@@ -277,13 +279,14 @@
     <div id="eslesme"></div>
     <div class="form">
       <div class="iki">
-        <label>Tarih sütunları <select id="sablonTarih"><option value="tarih">Excel tarihi</option><option value="metin">Metin (GG.AA.YYYY)</option></select></label>
+        <label>Tarih sütunları <select id="sablonTarih"><option value="tarih">Excel tarihi</option><option value="metin">Metin (GG.AA.YYYY)</option><option value="egik">Metin (GG/AA/YYYY)</option></select></label>
         <label>Tutar sütunları <select id="sablonTutar"><option value="sayi">Sayı</option><option value="metin">Metin (1234,56)</option></select></label>
       </div>
       <div class="iki">
         <label>Belge türü yazısı <input id="sablonBelge" placeholder="ör. Fiş"></label>
         <label>Sonraki muhasebe fiş no <input id="sablonNo" type="number" min="1" inputmode="numeric"></label>
       </div>
+      <label>Muhasebe fişi gruplaması <select id="sablonGruplama"><option value="belge">Her belgeye ayrı fiş</option><option value="gun">Aynı tarihteki belgeleri tek fişte topla</option></select></label>
       <button class="btn tam" id="btnSablonKaydet">Eşleştirmeyi kaydet</button>
       <div class="kart onay-kart">
         <p id="sablonOnayDurum"></p>

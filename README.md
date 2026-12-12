@@ -1,4 +1,4 @@
-# ALPELLO Mobil — v0.6.1
+# ALPELLO Mobil — v0.6.2
 
 iPhone'da Safari'den açılıp ana ekrana uygulama olarak eklenen fiş tarama, arşiv ve muhasebe hazırlığı uygulaması (PWA).
 Sunucu, ücretli API veya hesap gerektirmez. Fotoğraflar, OCR ve veriler tamamen telefonda kalır.
@@ -25,6 +25,7 @@ Yeni sürümün uygulama dosyaları internet varken birlikte indirilir. Yeni sü
 3. **Tüm kontrolleri geçen fişler otomatik onaylanır**; yalnızca şüpheli fişler "Kontrol" durumunda size sunulur.
 4. Bir parti okunup bitince **A4 PDF otomatik hazırlanır** (Ayarlar'dan kapatılabilir); bildirimden paylaşılır.
 5. **Excel / CSV / LUCA / A4 PDF** çıktıları "Fişler → Excel / CSV / LUCA" ekranından, mükellef, tarih ve onay filtresiyle alınır.
+   - **LUCA muhasebe önizlemesi**, seçili mükellef için tutarları, borç/alacak toplamını, hesap kodlarına göre satırları ve aktarım dışında kalan fişlerin nedenlerini gösterir. Excel dosyası için doğrulanmış LUCA şablonu gerekir.
 
 ## Fiş okuma (OCR) hattı
 

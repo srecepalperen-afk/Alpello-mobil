@@ -8,11 +8,11 @@ import {
 } from './parser.js';
 import { parolaZayif } from './crypto.js';
 import { yedekOlustur, yedekOku } from './backup.js';
-import { csvOlustur, excelOlustur, lucaOlustur, sablonDurumu, ORNEK_SABLON, LUCA_ALANLARI, alanOner, dosyaAdi } from './export.js';
+import { csvOlustur, excelOlustur, lucaOlustur, lucaOnizle, sablonDurumu, ORNEK_SABLON, LUCA_ALANLARI, alanOner, dosyaAdi } from './export.js';
 import { xlsxBasliklar } from './xlsx.js';
 
 import { PdfYazici, parcala } from './archive.js';
-const SURUM = '0.6.0';
+const SURUM = '0.6.2';
 const SAYFA = 60;
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -697,8 +697,28 @@ function aktarBilgi() {
   $('#aktarBilgi').textContent = `${l.length} fiş · Toplam ${TL(l.reduce((a, r) => a + (r.fis.totalCents || 0), 0))}` +
     (F.sadeceOnayli.checked && bekleyen ? `\n${bekleyen} fiş onay bekliyor, dahil edilmeyecek.` : '');
   const d = sablonDurumu(D.ayar.luca);
+  $('#btnLucaOnizle').disabled = !F.taxpayerId.value;
+  $('#lucaOnizleme').replaceChildren();
   $('#btnLuca').disabled = !d.hazir || !F.taxpayerId.value;
   $('#lucaKapi').textContent = !d.hazir ? d.neden : !F.taxpayerId.value ? 'LUCA dosyası tek bir mükellef için üretilir; mükellef seçin.' : 'Şablon onaylı. Yalnızca onaylı ve hatasız fişler aktarılır.';
+}
+
+function lucaOnizlemeGoster() {
+  const m = mukellef($('#aktarFormu').taxpayerId.value);
+  if (!m) return;
+  const { fisler, haric } = lucaOnizle(aktarKayitlari(true), m, D.ayar.lucaNo || 1, D.ayar.luca || ORNEK_SABLON);
+  const borc = fisler.reduce((toplam, f) => toplam + f.satirlar.reduce((t, s) => t + s.borc, 0), 0);
+  const alacak = fisler.reduce((toplam, f) => toplam + f.satirlar.reduce((t, s) => t + s.alacak, 0), 0);
+  $('#lucaOnizleme').innerHTML = `<p class="not">${fisler.length} belge · ${new Set(fisler.map(f => f.no)).size} muhasebe fişi · Borç ${TL(borc)} · Alacak ${TL(alacak)}</p>` +
+    fisler.map(({ fis, no, satirlar }) => `<details>
+      <summary>${no} · ${esc(fis.merchant || 'Fiş')} · ${TL(fis.totalCents)}</summary>
+      <p class="kucuk">Matrah ${TL(matrah(fis))} · KDV ${TL(fis.vatCents)} · Toplam ${TL(fis.totalCents)}${fis.kvCents ? ` · Konaklama vergisi ${TL(fis.kvCents)}` : ''}</p>
+      <ul class="kucuk">${satirlar.map(s => `<li><b>${esc(s.hesap)}</b>${s.oran == null ? '' : ` · %${esc(s.oran)}`} · ${s.alacak ? `Alacak ${TL(s.alacak)}` : `Borç ${TL(s.borc)}`}</li>`).join('')}</ul>
+    </details>`).join('') +
+    haric.map(({ id, neden }) => {
+      const r = D.kayitlar.find(k => k.id === id);
+      return `<div class="u u-uyari">Alınmadı: ${esc(r?.fis.merchant || 'Fiş')} · ${esc(neden)}</div>`;
+    }).join('');
 }
 
 // ------------------------------------------------------------------ LUCA şablonu
@@ -714,6 +734,7 @@ function lucaCiz() {
     <select data-i="${i}">${Object.entries(LUCA_ALANLARI).map(([a, ad]) => `<option value="${a}" ${a === k.alan ? 'selected' : ''}>${esc(ad)}</option>`).join('')}</select></div>`).join('');
   $('#sablonTarih').value = s.tarihBicimi || 'tarih';
   $('#sablonTutar').value = s.tutarBicimi || 'sayi';
+  $('#sablonGruplama').value = s.gruplama || 'belge';
   $('#sablonBelge').value = s.belgeTuru || '';
   $('#sablonNo').value = D.ayar.lucaNo || 1;
   const d = sablonDurumu(s);
@@ -726,14 +747,16 @@ function lucaTaslakOku() {
   const s = D.lucaTaslak;
   $$('#eslesme select').forEach(el => { s.kolonlar[+el.dataset.i].alan = el.value; });
   s.tarihBicimi = $('#sablonTarih').value; s.tutarBicimi = $('#sablonTutar').value; s.belgeTuru = $('#sablonBelge').value.trim();
+  s.gruplama = $('#sablonGruplama').value;
   return s;
 }
 async function lucaKaydet(onayDegisikligi) {
   const s = lucaTaslakOku();
   const eski = D.ayar.luca;
   // Eşleştirme değişirse eski onay geçersiz olur
-  if (!onayDegisikligi && eski?.onay && JSON.stringify(eski.kolonlar.map(k => [k.baslik, k.alan])) + eski.tarihBicimi + eski.tutarBicimi !==
-      JSON.stringify(s.kolonlar.map(k => [k.baslik, k.alan])) + s.tarihBicimi + s.tutarBicimi) s.onay = null;
+  const ayarlar = taslak => [taslak.kolonlar.map(k => [k.baslik, k.alan]), taslak.tarihBicimi,
+    taslak.tutarBicimi, taslak.belgeTuru, taslak.gruplama || 'belge'];
+  if (!onayDegisikligi && eski?.onay && JSON.stringify(ayarlar(eski)) !== JSON.stringify(ayarlar(s))) s.onay = null;
   await ayarYaz({ luca: s, lucaNo: Math.max(1, parseInt($('#sablonNo').value, 10) || 1) });
   lucaCiz(); ayarlarCiz();
 }
@@ -1163,6 +1186,7 @@ function bagla() {
 
   // dışa aktarma
   $('#aktarFormu').addEventListener('change', aktarBilgi);
+  $('#btnLucaOnizle').addEventListener('click', lucaOnizlemeGoster);
   $('#btnExcel').addEventListener('click', async () => {
     const l = aktarKayitlari(); if (!l.length) return bildir('Aktarılacak fiş yok.');
     const m = mukellef($('#aktarFormu').taxpayerId.value);

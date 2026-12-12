@@ -79,7 +79,7 @@ export const LUCA_ALANLARI = {
   kdvOrani: 'KDV oranı',
 };
 const ONERI = [
-  [/BOR[CÇ]/i, 'borc'], [/ALACAK/i, 'alacak'], [/HESAP/i, 'hesapKodu'],
+  [/BOR[CÇ]/i, 'borc'], [/ALACAK/i, 'alacak'], [/HESAP\s*KOD/i, 'hesapKodu'],
   [/EVRAK\s*TAR|BELGE\s*TAR/i, 'evrakTarihi'], [/EVRAK\s*NO|BELGE\s*NO/i, 'evrakNo'], [/BELGE\s*T[UÜ]R/i, 'belgeTuru'],
   [/F[İI]Ş\s*TAR|YEVM[İI]YE\s*TAR|^TAR[İI]H/i, 'fisTarihi'], [/F[İI]Ş\s*A[CÇ]/i, 'fisAciklama'],
   [/F[İI]Ş\s*NO|YEVM[İI]YE\s*NO|MAHSUP/i, 'fisNo'], [/DETAY|SATIR|A[CÇ]IKLAMA/i, 'aciklama'],
@@ -91,18 +91,19 @@ export function alanOner(baslik) {
   return 'bos';
 }
 
-/** Örnek şablon — DOĞRULANMAMIŞTIR; yalnızca başlangıç noktasıdır. */
+/** Luca Excel Veri Aktarımı başlıklarına göre başlangıç ayarları. */
 export const ORNEK_SABLON = {
   ad: 'Örnek (doğrulanmamış)',
   kaynak: 'ornek',
   kolonlar: [
-    ['FİŞ NO', 'fisNo'], ['FİŞ TARİHİ', 'fisTarihi'], ['FİŞ AÇIKLAMA', 'fisAciklama'], ['HESAP KODU', 'hesapKodu'],
-    ['EVRAK NO', 'evrakNo'], ['EVRAK TARİHİ', 'evrakTarihi'], ['DETAY AÇIKLAMA', 'aciklama'], ['BORÇ', 'borc'],
-    ['ALACAK', 'alacak'], ['BELGE TÜRÜ', 'belgeTuru'],
+    ['Fiş No', 'fisNo'], ['Fiş Tarihi', 'fisTarihi'], ['Fiş Açıklama', 'fisAciklama'], ['Hesap Kodu', 'hesapKodu'],
+    ['Evrak No', 'evrakNo'], ['Evrak Tarihi', 'evrakTarihi'], ['Detay Açıklama', 'aciklama'], ['Borç', 'borc'],
+    ['Alacak', 'alacak'], ['Miktar', 'bos'], ['Belge Türü', 'belgeTuru'],
+    ['Para Birimi', 'bos'], ['Kur', 'bos'], ['Döviz Tutar', 'bos'],
   ].map(([baslik, alan]) => ({ baslik, alan })),
-  tarihBicimi: 'tarih',
+  tarihBicimi: 'egik',
   tutarBicimi: 'sayi',
-  belgeTuru: 'Fiş',
+  belgeTuru: 'MF',
   onay: null,
 };
 
@@ -115,16 +116,12 @@ export function sablonDurumu(s) {
   return { hazir: true, neden: '' };
 }
 
-/**
- * LUCA aktarım dosyasını hazırlar. Sadece onaylı ve hatasız fişler alınır.
- * @returns {{ dosya: Uint8Array|null, dahil: string[], haric: {id, neden}[], satirSayisi, sonrakiNo }}
- */
-export function lucaOlustur(kayitlar, mukellef, sablon, baslangicNo) {
-  const d = sablonDurumu(sablon);
-  if (!d.hazir) throw new Error(d.neden);
+/** Önizleme ile dosyanın ortak onay, hesap kodu ve muhasebe satırı denetimleri. */
+export function lucaOnizle(kayitlar, mukellef, baslangicNo, { gruplama } = {}) {
   const h = mukellef.accounts || {};
-  const haric = [], dahil = [], satirlar = [];
+  const haric = [], fisler = [];
   let no = Number.isInteger(baslangicNo) && baslangicNo > 0 ? baslangicNo : 1;
+  let sonTarih;
   for (const r of sirala(kayitlar)) {
     if (r.status !== 'onaylandi') { haric.push({ id: r.id, neden: 'Onaylanmamış.' }); continue; }
     // Gerekçeyle onaylanmış eksikler (fiş no / VKN belgede yok) dışındaki her hata aktarımı engeller
@@ -132,11 +129,25 @@ export function lucaOlustur(kayitlar, mukellef, sablon, baslangicNo) {
     if (u.length) { haric.push({ id: r.id, neden: u[0].mesaj }); continue; }
     let ys;
     try { ys = yevmiyeSatirlari(r.fis, h, r.expenseAccount); } catch (e) { haric.push({ id: r.id, neden: e.message }); continue; }
-    const f = r.fis;
-    const fisAc = `${f.merchant || 'Gider'}${f.receiptNo ? ' fiş no ' + f.receiptNo : ''}`;
+    if (gruplama !== 'gun' || sonTarih !== r.fis.date) no++;
+    sonTarih = r.fis.date;
+    fisler.push({ id: r.id, no: no - 1, fis: r.fis, satirlar: ys });
+  }
+  return { fisler, haric, sonrakiNo: no };
+}
+
+/** Onaylı şablon için doğrulanmış muhasebe satırlarından aktarım dosyası üretir. */
+export function lucaOlustur(kayitlar, mukellef, sablon, baslangicNo) {
+  const d = sablonDurumu(sablon);
+  if (!d.hazir) throw new Error(d.neden);
+  const { fisler, haric, sonrakiNo } = lucaOnizle(kayitlar, mukellef, baslangicNo, sablon);
+  const satirlar = [];
+  for (const { fis: f, no, satirlar: ys } of fisler) {
+    const fisAc = sablon.gruplama === 'gun' ? 'Günlük gider fişleri' : `${f.merchant || 'Gider'}${f.receiptNo ? ' fiş no ' + f.receiptNo : ''}`;
     for (const s of ys) {
       const tutar = k => (k ? (sablon.tutarBicimi === 'metin' ? tl(k).replace(/\./g, '') : k) : null);
-      const tarih = sablon.tarihBicimi === 'metin' ? tarihTR(f.date) : f.date;
+      const tarih = sablon.tarihBicimi === 'egik' ? tarihTR(f.date).replaceAll('.', '/')
+        : sablon.tarihBicimi === 'metin' ? tarihTR(f.date) : f.date;
       const v = {
         bos: '', fisNo: no, fisTarihi: tarih, fisAciklama: fisAc, hesapKodu: s.hesap, evrakNo: f.receiptNo,
         evrakTarihi: tarih, aciklama: s.aciklama, borc: tutar(s.borc), alacak: tutar(s.alacak),
@@ -144,14 +155,12 @@ export function lucaOlustur(kayitlar, mukellef, sablon, baslangicNo) {
       };
       satirlar.push(sablon.kolonlar.map(k => v[k.alan] ?? ''));
     }
-    dahil.push(r.id);
-    no++;
   }
   const tip = alan => (alan === 'borc' || alan === 'alacak') && sablon.tutarBicimi !== 'metin' ? 'tutar'
-    : (alan === 'fisTarihi' || alan === 'evrakTarihi') && sablon.tarihBicimi !== 'metin' ? 'tarih'
+    : (alan === 'fisTarihi' || alan === 'evrakTarihi') && !['metin', 'egik'].includes(sablon.tarihBicimi) ? 'tarih'
       : alan === 'fisNo' ? 'sayi' : 'metin';
   const kolonlar = sablon.kolonlar.map(k => ({ baslik: k.baslik, tip: tip(k.alan), genislik: /ciklama/.test(k.alan) ? 34 : 14 }));
-  return { dosya: satirlar.length ? xlsxOlustur([{ ad: 'LUCA', kolonlar, satirlar }]) : null, dahil, haric, satirSayisi: satirlar.length, sonrakiNo: no };
+  return { dosya: satirlar.length ? xlsxOlustur([{ ad: 'Fiş Aktarım Şablon', kolonlar, satirlar }]) : null, dahil: fisler.map(f => f.id), haric, satirSayisi: satirlar.length, sonrakiNo };
 }
 
 /** Dosya adı: yalnızca harf, rakam, boşluk, nokta, alt çizgi ve tire */
