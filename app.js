@@ -12,7 +12,7 @@ import { csvOlustur, excelOlustur, lucaOlustur, lucaOnizle, sablonDurumu, ORNEK_
 import { xlsxBasliklar } from './xlsx.js';
 
 import { PdfYazici, parcala } from './archive.js';
-const SURUM = '0.6.2';
+const SURUM = '0.6.3';
 const SAYFA = 60;
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -709,11 +709,25 @@ function lucaOnizlemeGoster() {
   const { fisler, haric } = lucaOnizle(aktarKayitlari(true), m, D.ayar.lucaNo || 1, D.ayar.luca || ORNEK_SABLON);
   const borc = fisler.reduce((toplam, f) => toplam + f.satirlar.reduce((t, s) => t + s.borc, 0), 0);
   const alacak = fisler.reduce((toplam, f) => toplam + f.satirlar.reduce((t, s) => t + s.alacak, 0), 0);
-  $('#lucaOnizleme').innerHTML = `<p class="not">${fisler.length} belge · ${new Set(fisler.map(f => f.no)).size} muhasebe fişi · Borç ${TL(borc)} · Alacak ${TL(alacak)}</p>` +
-    fisler.map(({ fis, no, satirlar }) => `<details>
-      <summary>${no} · ${esc(fis.merchant || 'Fiş')} · ${TL(fis.totalCents)}</summary>
-      <p class="kucuk">Matrah ${TL(matrah(fis))} · KDV ${TL(fis.vatCents)} · Toplam ${TL(fis.totalCents)}${fis.kvCents ? ` · Konaklama vergisi ${TL(fis.kvCents)}` : ''}</p>
-      <ul class="kucuk">${satirlar.map(s => `<li><b>${esc(s.hesap)}</b>${s.oran == null ? '' : ` · %${esc(s.oran)}`} · ${s.alacak ? `Alacak ${TL(s.alacak)}` : `Borç ${TL(s.borc)}`}</li>`).join('')}</ul>
+  const gruplar = new Map();
+  for (const belge of fisler) {
+    if (!gruplar.has(belge.no)) gruplar.set(belge.no, []);
+    gruplar.get(belge.no).push(belge);
+  }
+  $('#lucaOnizleme').innerHTML = `<div class="luca-ozet">
+    <strong>${fisler.length ? `${fisler.length} belge · ${gruplar.size} muhasebe fişi` : 'Aktarılabilir belge yok'}</strong>
+    ${fisler.length ? `<dl><div><dt>Borç toplamı</dt><dd>${TL(borc)}</dd></div><div><dt>Alacak toplamı</dt><dd>${TL(alacak)}</dd></div></dl>` : ''}
+    </div>` +
+    [...gruplar].map(([no, belgeler], i) => `<details class="luca-fis" ${i === 0 ? 'open' : ''}>
+      <summary>Fiş no ${no} <span>${tarihTR(belgeler[0].fis.date)} · ${belgeler.length} belge</span></summary>
+      ${belgeler.map(({ fis, satirlar }) => `<div class="luca-belge">
+        <strong>${esc(fis.merchant || 'Fiş')}</strong>${fis.receiptNo ? ` <small>Belge no ${esc(fis.receiptNo)}</small>` : ''}
+        <dl><div><dt>Matrah</dt><dd>${TL(matrah(fis))}</dd></div><div><dt>KDV</dt><dd>${TL(fis.vatCents)}</dd></div><div><dt>Toplam</dt><dd>${TL(fis.totalCents)}</dd></div>
+          ${fis.kvCents ? `<div><dt>Konaklama vergisi</dt><dd>${TL(fis.kvCents)}</dd></div>` : ''}</dl>
+        <table><thead><tr><th scope="col">Hesap kodu</th><th scope="col">Borç (TL)</th><th scope="col">Alacak (TL)</th></tr></thead>
+          <tbody>${satirlar.map(s => `<tr><th scope="row">${esc(s.hesap)}${s.oran == null ? '' : ` <small>%${esc(s.oran)}</small>`}</th><td>${s.borc ? tl(s.borc) : '–'}</td><td>${s.alacak ? tl(s.alacak) : '–'}</td></tr>`).join('')}</tbody>
+        </table>
+      </div>`).join('')}
     </details>`).join('') +
     haric.map(({ id, neden }) => {
       const r = D.kayitlar.find(k => k.id === id);

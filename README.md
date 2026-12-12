@@ -1,4 +1,4 @@
-# ALPELLO Mobil — v0.6.2
+# ALPELLO Mobil — v0.6.3
 
 iPhone'da Safari'den açılıp ana ekrana uygulama olarak eklenen fiş tarama, arşiv ve muhasebe hazırlığı uygulaması (PWA).
 Sunucu, ücretli API veya hesap gerektirmez. Fotoğraflar, OCR ve veriler tamamen telefonda kalır.

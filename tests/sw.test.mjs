@@ -75,7 +75,7 @@ test('OCR modelleri ve uygulama dışındaki yollar işçiye takılmaz', () => {
 });
 
 test('etkinleşme yalnızca eski uygulama önbelleklerini siler', async () => {
-  const active = 'alpello-kabuk-v0.6.2';
+  const active = 'alpello-kabuk-v0.6.3';
   const sw = worker({ keys: [active, 'alpello-kabuk-v0.6.0', 'alpello-shell-v1', 'alpello-ocr-v1'] });
   await sw.dispatch('activate');
   assert.deepEqual(sw.deleted, ['alpello-kabuk-v0.6.0', 'alpello-shell-v1']);
