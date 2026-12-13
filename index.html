@@ -104,7 +104,7 @@
       <button class="btn tam" id="btnSeriTopluOnay" hidden>Uyarısız belgeleri topluca onayla</button>
       <button class="btn birincil tam" id="btnSeriAktar">Serinin LUCA satırları ve Excel</button>
     </section>
-    <p class="kucuk">Seçilen fotoğraflar önce cihaza kaydedilir, sonra sırayla otomatik okunur. Uygulama kapansa bile okunmamış fişler kaybolmaz; yeniden açınca okuma kaldığı yerden sürer. Okuma tamamen telefonda yapılır, internet ve ücretli servis gerekmez.</p>
+    <p class="kucuk">Seçilen fotoğraflar önce cihaza kaydedilir, sonra sırayla otomatik okunur. Uygulama kapansa bile okunmamış fişler kaybolmaz; yeniden açınca okuma kaldığı yerden sürer. Cihaz içi OCR internet ve ücretli servis gerektirmez. Görsel AI açılırsa fotoğraflar sunucudan okunur.</p>
     <div class="kuyruk-ust">
       <h2>Okuma sırası</h2>
       <button class="btn kucuk-btn" id="btnKuyrukDurdur">Duraklat</button>
@@ -151,6 +151,10 @@
 
     <div class="kart">
       <h2>Fiş okuma (OCR)</h2>
+      <p id="visionDurum" class="kucuk">Görsel AI bağlı değil.</p>
+      <button class="btn tam" id="btnVisionBagla">Görsel AI bağlantısı</button>
+      <button class="btn tam" id="btnVisionKapat">Görsel AI bağlantısını kapat</button>
+      <p class="kucuk">Görsel AI için yetkili HTTPS sunucusu gerekir. Bağlanınca fotoğraflar cihaz dışına gönderilir.</p>
       <p class="kucuk">Ücretsiz Tesseract motoru ve Türkçe dil dosyası bu uygulamayla birlikte gelir (yaklaşık 11 MB). İlk okumada bir kez indirilir, sonra internetsiz çalışır.</p>
       <button class="btn tam" id="btnOcrHazirla">Çevrimdışı kullanım için şimdi indir</button>
       <label class="onay"><input type="checkbox" id="otomatikOnay"> Güvenilir fişleri otomatik onayla (önerilen)</label>
