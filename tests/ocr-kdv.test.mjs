@@ -24,5 +24,15 @@ test('KDV kuruşundaki OCR harfini doldurur ve düzeltmeyi işaretler', () => {
   assert.equal(f.vatCents, 9091);
   assert.equal(f.tutarDuzeltildi, true);
   assert.match(f.notlar.join(' '), /OCR karakteri/);
-  assert.equal(oku(10, 'TOPKDV okunamadı').vatCents, null);
+  const eksik = oku(10, 'TOPKDV okunamadı');
+  assert.equal(eksik.vatCents, 9091);
+  assert.equal(eksik.tutarDuzeltildi, true);
+});
+
+
+test('KDV eksikse tutarsız veya açık oranı olmayan kalemden KDV uydurmaz', () => {
+  const oku = kalem => metindenAyristir('ÖRNEK MARKET\nFiş No 15\n01.12.2026\n' + kalem + '\nTOPKDV okunamadı\nTOPLAM *110,00');
+  assert.equal(oku('YEMEK %10 *100,00').vatCents, null);
+  assert.equal(oku('YEMEK 10 *110,00').vatCents, null);
+  assert.equal(oku('YEMEK %10 *110,00').vatCents, 1000);
 });

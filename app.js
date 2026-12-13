@@ -453,12 +453,13 @@ function seriListeCiz() {
   const istisna = kayitlar.length - bekleyen - hazir;
   $('#seriOzet').textContent = `${kayitlar.length} belge · ${hazir} hazır${bekleyen ? ` · ${bekleyen} okunuyor` : ''}${istisna ? ` · ${istisna} kontrol gerekiyor` : ''}`;
   $('#btnSeriAktar').disabled = bekleyen > 0;
+  $('#btnSeriTekrar').disabled = bekleyen > 0 || !kayitlar.some(r => r.hasPhoto && ['kontrol', 'okunamadi'].includes(r.status));
   $('#btnSeriTopluOnay').hidden = bekleyen > 0 || !kayitlar.some(r => r.status === 'kontrol' && !kayitUyarilari(r).length);
   const t = f => f == null ? '–' : tl(f);
   const tablo = $('#seriTablo');
   tablo.innerHTML = kayitlar.map(r => {
     const f = r.fis;
-    return `<tr><th scope="row">${esc(f.merchant || r.fileName || 'Fiş')}<small>${esc(f.receiptNo || '–')} · ${tarihTR(f.date) || '–'}</small></th>
+    return `<tr><th scope="row"><button type="button" class="btn" data-seri-id="${esc(r.id)}">${esc(f.merchant || r.fileName || 'Fiş')}</button><small>${esc(f.receiptNo || '–')} · ${tarihTR(f.date) || '–'}</small></th>
       <td>${t(matrah(f))}</td><td>${t(f.vatCents)}${f.vatLines.length ? `<small>${f.vatLines.map(x => '%' + esc(x.rate)).join(' / ')}</small>` : ''}</td>
       <td>${t(f.totalCents)}</td><td>${r.status === 'onaylandi' ? 'Hazır' : DURUM[r.status]}</td></tr>`;
   }).join('');
@@ -1151,6 +1152,22 @@ function bagla() {
   $('#btnDahaFazla').addEventListener('click', () => { D.gosterilen += SAYFA; listeCiz(); });
   $('#fisListesi').addEventListener('click', e => { const b = e.target.closest('.fis'); if (b) detayAc(b.dataset.id); });
   $('#btnTopluOnay').addEventListener('click', () => uyarisizlariOnayla(filtrelenmis()));
+  $('#seriTablo').addEventListener('click', e => {
+    const b = e.target.closest('[data-seri-id]');
+    if (!b) return;
+    D.detayListe = sonPartiKayitlari().map(r => r.id);
+    detayAc(b.dataset.seriId);
+  });
+  $('#btnSeriTekrar').addEventListener('click', async () => {
+    const uygun = sonPartiKayitlari().filter(r => r.hasPhoto && ['kontrol', 'okunamadi'].includes(r.status));
+    if (!uygun.length) return;
+    if (!await onayla(`${uygun.length} fiş yeniden okunacak; bu fişlerdeki elle düzeltmeler değişebilir. Devam edilsin mi?`)) return;
+    for (const r of uygun) {
+      const g = D.kayitlar.find(x => x.id === r.id);
+      if (g && ['kontrol', 'okunamadi'].includes(g.status)) await kayitYaz({ ...g, status: 'bekliyor', ocrNot: '' });
+    }
+    listeCiz(); kuyrukCiz(); kuyrukCalistir();
+  });
   $('#btnSeriTopluOnay').addEventListener('click', () => uyarisizlariOnayla(sonPartiKayitlari()));
   $('#btnAktar').addEventListener('click', () => aktarAc());
   $('#btnSonSeri').addEventListener('click', () => {

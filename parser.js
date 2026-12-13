@@ -365,6 +365,7 @@ export function metindenAyristir(text) {
     const basla = Math.max(S.findIndex(s => RE.fisNo.test(s)), S.findIndex(s => tarih(s) && /SAAT|TAR[I1]H|\d{2}[.:]\d{2}\s*$/.test(s)));
     const bitis = S.findIndex(s => RE.kdvToplam.test(s) || RE.kdvYalin.test(s));
     let taninmayan = 0;
+    let acikOranliKalem = 0, kalemSayisi = 0;
     for (let i = 0; i < S.length; i++) {
       const s = S[i];
       if (RE.kdvToplam.test(s) || RE.toplam.test(s) || RE.kv.test(s) || /K[D0O]V|NAKIT|KART|PARA\s*USTU/.test(s)) continue;
@@ -378,6 +379,8 @@ export function metindenAyristir(text) {
       const k = kurus(m[2].replace(/([.,])\s(\d{2})$/, '$1$2'));
       if (k === null || k <= 0) continue;
       brut[oran] = (brut[oran] || 0) + k;
+      kalemSayisi++;
+      if (/%\s?(?:0|0?1|0?8|10|18|20)\s/.test(satirlar[i])) acikOranliKalem++;
     }
     const hesap = Object.entries(brut).map(([o, b]) => {
       const r = Number(o);
@@ -387,6 +390,14 @@ export function metindenAyristir(text) {
     if (Object.keys(brut).length > 1 || (taninmayan && Object.keys(brut).length)) out._cokOranIpucu = true;
     if (Object.keys(brut).length === 1) out._tekTanınan = Number(Object.keys(brut)[0]);
     if (taninmayan) notlar.push(`${taninmayan} ürün satırının KDV oranı okunamadı.`);
+    if (out.vatCents === null && net > 0 && hesap.length && !taninmayan &&
+        kalemSayisi === acikOranliKalem && hesap.every(x => x.rate > 0) &&
+        hesap.reduce((a, x) => a + x.baseCents + x.vatCents, 0) === net) {
+      out.vatLines = hesap;
+      out.vatCents = hesap.reduce((a, x) => a + x.vatCents, 0);
+      out.tutarDuzeltildi = true;
+      notlar.push('KDV toplamı okunamadı; açık oranlı ürün satırlarından hesaplandı. Fişle karşılaştırın.');
+    }
     if (hesap.length && out.vatCents !== null) {
       const fark = Math.abs(hesap.reduce((a, x) => a + x.vatCents, 0) - out.vatCents);
       const brutToplam = hesap.reduce((a, x) => a + x.baseCents + x.vatCents, 0);
