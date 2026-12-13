@@ -369,7 +369,7 @@ async function aiFisOku(r,foto,ayar){
   if(!r.visionVerified)r.ocrNot+=' İkinci okuma ile tam doğrulama sağlanamadı.';
  }catch(e){r.ocrNot+=' İkinci okuma: '+e.message;}
  if(r.visionBox||r.bolge){try{await store.fotoParcaYaz(r.id,'crop',goruntu);r.hasCrop=true;}catch{}}
- if(otomatikOnaylanabilir(r)){r.status='onaylandi';r.onayKaynak='otomatik';r.approvedAt=new Date().toISOString();r.ocrNot+=' İki AI okuması ve yerel muhasebe kontrolleri uyuştu.';}
+ if(D.ayar.otomatikOnay !== false && otomatikOnaylanabilir(r)){r.status='onaylandi';r.onayKaynak='otomatik';r.approvedAt=new Date().toISOString();r.ocrNot+=' İki AI okuması ve yerel muhasebe kontrolleri uyuştu.';}
  else r.status='kontrol';
 }
 async function birFisOku(r) {
