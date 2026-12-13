@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { metindenAyristir, normalize, okumaBirlestir, otomatikOnay, dogrula } from '../parser.js';
+import { metindenAyristir, normalize, okumaBirlestir, otomatikOnay, dogrula, okumaEksikleri, matrah } from '../parser.js';
 
 function oku(oran, kdv) {
   return metindenAyristir(`ÖRNEK MARKET\nFiş No 15\n01.12.2026\nÜRÜN %${oran} *1.000,00\n${kdv}\nTOPLAM *1.000,00\nNAKİT *1.000,00`);
@@ -52,4 +52,29 @@ test('ikinci geçişin hesapla düzeltilmiş KDV bayrağı kaybolmaz', () => {
   const f = okumaBirlestir(a,b);
   assert.equal(f.vatCents,1000);
   assert.equal(f.tutarDuzeltildi,true);
+});
+
+
+test('sıfır toplam yeniden okuma ile tamamlanır; negatif matrah gösterilmez', () => {
+  const a = normalize({totalCents:0, vatCents:4545});
+  const b = normalize({totalCents:50000, vatCents:4545});
+  assert.ok(okumaEksikleri(a).includes('totalCents'));
+  assert.equal(matrah(a),null);
+  const f=okumaBirlestir(a,b);
+  assert.equal(f.totalCents,50000);
+  assert.equal(f.vatCents,4545);
+  assert.equal(matrah(f),45455);
+});
+test('açık oranlı ürün ve okunan KDV ile kayıp toplam önerilir', () => {
+  const p=metindenAyristir('TEST LOKANTA\nTARİH 01.12.2026\nFİŞ NO: 0001\nYEMEK %10 *500,00\nTOPKDV *45,45\nTOPLAM *0,00');
+  assert.equal(p.totalCents,50000);
+  assert.equal(p.tutarDuzeltildi,true);
+});
+test('yalnız KDV varsa toplam uydurulmaz', () => {
+  const p=metindenAyristir('TEST LOKANTA\nTARİH 01.12.2026\nFİŞ NO: 0001\nTOPKDV *45,45\nTOPLAM *0,00');
+  assert.equal(p.totalCents,null);
+});
+test('üç KDV oranı ayrı kalır', () => {
+  const p=metindenAyristir('TEST MARKET\nTARİH 01.12.2026\nFİŞ NO: 0001\nEKMEK %1 *101,00\nYEMEK %10 *110,00\nTEMİZLİK %20 *120,00\nTOPKDV *31,00\nTOPLAM *331,00');
+  assert.deepEqual(p.vatLines.map(x=>[x.rate,x.baseCents,x.vatCents]),[[1,10000,100],[10,10000,1000],[20,10000,2000]]);
 });
