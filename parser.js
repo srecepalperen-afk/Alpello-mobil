@@ -401,13 +401,20 @@ export function metindenAyristir(text) {
       out.tutarDuzeltildi = true;
       notlar.push('Toplam okunamadı; açık oranlı ürünlerin toplamı ve okunan TOPKDV ile hesaplandı. Fişle karşılaştırın.');
     }
+    // Aynı brüt tutar ve açık ürün oranları bağımsız geçişlerde doğrulanabilir.
     if (out.vatCents === null && net > 0 && hesap.length && !taninmayan &&
         kalemSayisi === acikOranliKalem && hesap.every(x => x.rate > 0) &&
         hesap.reduce((a, x) => a + x.baseCents + x.vatCents, 0) === net) {
       out.vatLines = hesap;
       out.vatCents = hesap.reduce((a, x) => a + x.vatCents, 0);
       out.tutarDuzeltildi = true;
-      notlar.push('KDV toplamı okunamadı; açık oranlı ürün satırlarından hesaplandı. Fişle karşılaştırın.');
+      // Sadece toplamın ayrıca basılı toplam satırından okunduğu ve konaklama/iskonto
+      // bulunmadığı fişler bağımsız geçişle otomatik doğrulamaya adaydır.
+      if (basla >= 0 && bitis > basla && toplamAday.includes(out.totalCents) &&
+          !S.some(s => RE.kv.test(s) || RE.bilgiFisi.test(s) || /IND[I1]R[I1]M|ISKONTO|IADE/.test(s))) {
+        out.kdvHesapKaniti = true;
+      }
+      notlar.push('KDV toplamı okunamadı; açık oranlı ürün satırlarından hesaplandı.');
     }
     if (hesap.length && out.vatCents !== null) {
       const fark = Math.abs(hesap.reduce((a, x) => a + x.vatCents, 0) - out.vatCents);
@@ -538,6 +545,8 @@ export function normalize(r = {}) {
   if (r.bilgiFisi) f.bilgiFisi = true;
   if (r.tutarDuzeltildi) f.tutarDuzeltildi = true;
   if (r.okumaCakismasi) f.okumaCakismasi = true;
+  if (r.kdvHesapKaniti) f.kdvHesapKaniti = true;
+  if (r.kdvHesapDogrulandi) f.kdvHesapDogrulandi = true;
   const netT = f.totalCents === null ? null : f.totalCents - (f.kvCents || 0);
   if (!f.vatLines.length && f.vatCents > 0 && netT > f.vatCents && !f.oranBelirsiz) {
     const r = tekOranBul(netT, f.vatCents, f.date, 1);
@@ -643,7 +652,8 @@ export function otomatikOnay(f, uyarilar, { guven = 0, tarihGuven = null } = {})
   if (uyarilar.length) return false;
   if ((guven ?? 0) < 70) return false;
   if (tarihGuven === null || tarihGuven === undefined || tarihGuven < 85) return false;
-  if (f.kvDuzeltildi || f.tutarDuzeltildi || f.okumaCakismasi) return false;
+  if (f.kvDuzeltildi || f.okumaCakismasi) return false;
+  if (f.tutarDuzeltildi && !f.kdvHesapDogrulandi) return false;
   return true;
 }
 
@@ -804,6 +814,18 @@ export function kurusFarki(f) {
  * İki OCR geçişinin sonuçlarını alan alan birleştirir: ilk geçişte eksik/geçersiz olan alan,
  * ikinci geçişte geçerli okunmuşsa alınır. İki geçiş toplamda çelişirse ilk geçiş korunur.
  */
+/** Yalnızca farklı görüntü geçişlerinden gelen iki bağımsız hesap kanıtı için çağrılır.
+ * Tüm oran/matrah/KDV satırları ve belge kimliği birebir aynı olmalı.
+ */
+export function kdvHesabiDogrula(a,b) {
+  if (!a.kdvHesapKaniti || !b.kdvHesapKaniti || a.okumaCakismasi || b.okumaCakismasi ||
+      a.kvDuzeltildi || b.kvDuzeltildi || !a.date || !a.receiptNo || !vergiNoGecerli(a.vkn)) return false;
+  if (!['date','receiptNo','vkn','totalCents','vatCents','kvCents'].every(k=>a[k]===b[k])) return false;
+  const imza = f => JSON.stringify((f.vatLines||[]).map(x=>[x.rate,x.baseCents,x.vatCents]).sort((x,y)=>x[0]-y[0]));
+  return a.totalCents>0 && a.vatCents>0 && a.vatLines.length>0 && imza(a)===imza(b) &&
+    !dogrula(a).length && !dogrula(b).length;
+}
+
 export function okumaBirlestir(a, b) {
   const f = { ...a, vatLines: [...(a.vatLines || [])] };
   if (!f.merchant && b.merchant) f.merchant = b.merchant;
@@ -815,6 +837,11 @@ export function okumaBirlestir(a, b) {
   if (b.bilgiFisi) f.bilgiFisi = true;
   if (a.tutarDuzeltildi || b.tutarDuzeltildi) f.tutarDuzeltildi = true;
   if (a.kvDuzeltildi || b.kvDuzeltildi) f.kvDuzeltildi = true;
+  if (a.kdvHesapKaniti || b.kdvHesapKaniti) f.kdvHesapKaniti = true;
+  if (a.kdvHesapDogrulandi || b.kdvHesapDogrulandi) f.kdvHesapDogrulandi = true;
+  if (a.vatLines?.length && b.vatLines?.length && a.vatCents === b.vatCents &&
+      JSON.stringify(a.vatLines.map(x=>[x.rate,x.baseCents,x.vatCents]).sort((x,y)=>x[0]-y[0])) !==
+      JSON.stringify(b.vatLines.map(x=>[x.rate,x.baseCents,x.vatCents]).sort((x,y)=>x[0]-y[0]))) f.okumaCakismasi = true;
   const mevcut = v => v !== null && v !== undefined && v !== '';
   if (a.okumaCakismasi || b.okumaCakismasi || ['date','receiptNo','vatCents','kvCents'].some(k => mevcut(a[k]) && mevcut(b[k]) && a[k] !== b[k]) || (a.totalCents > 0 && b.totalCents > 0 && a.totalCents !== b.totalCents) || (vergiNoGecerli(a.vkn) && vergiNoGecerli(b.vkn) && a.vkn !== b.vkn)) f.okumaCakismasi = true;
   // 1. okumada toplam KDV'yi kuruşu kuruşuna tutmuyor, 2. okumada aynı KDV ile tam tutuyorsa 2. okumanın toplamı alınır

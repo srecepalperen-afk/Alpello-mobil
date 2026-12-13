@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { metindenAyristir, normalize, okumaBirlestir, otomatikOnay, dogrula, okumaEksikleri, matrah } from '../parser.js';
+import { metindenAyristir, normalize, okumaBirlestir, otomatikOnay, dogrula, okumaEksikleri, matrah, kdvHesabiDogrula, yevmiyeSatirlari, vergiNoGecerli } from '../parser.js';
 
 function oku(oran, kdv) {
   return metindenAyristir(`ÖRNEK MARKET\nFiş No 15\n01.12.2026\nÜRÜN %${oran} *1.000,00\n${kdv}\nTOPLAM *1.000,00\nNAKİT *1.000,00`);
@@ -77,4 +77,30 @@ test('yalnız KDV varsa toplam uydurulmaz', () => {
 test('üç KDV oranı ayrı kalır', () => {
   const p=metindenAyristir('TEST MARKET\nTARİH 01.12.2026\nFİŞ NO: 0001\nEKMEK %1 *101,00\nYEMEK %10 *110,00\nTEMİZLİK %20 *120,00\nTOPKDV *31,00\nTOPLAM *331,00');
   assert.deepEqual(p.vatLines.map(x=>[x.rate,x.baseCents,x.vatCents]),[[1,10000,100],[10,10000,1000],[20,10000,2000]]);
+});
+
+test('1000 TL brüt KDV hesabı: %1, %10, %20', () => {
+  for (const [oran,kdv] of [[1,990],[10,9091],[20,16667]]) {
+    const p=oku(oran,'TOPKDV okunamadı');
+    assert.equal(p.vatCents,kdv);
+    assert.equal(p.vatLines[0].baseCents,100000-kdv);
+  }
+});
+test('hesaplanan KDV iki bağımsız geçiş doğrulamadan otomatik onay almaz', () => {
+  const vkn=Array.from({length:10},(_,i)=>'123456789'+i).find(x=>/^\d{10}$/.test(x) && vergiNoGecerli(x));
+  const p=normalize(metindenAyristir('TEST LOKANTA\nVKN '+vkn+'\nTARİH 01.12.2026\nFİŞ NO: 0001\nYEMEK %10 *500,00\nTOPKDV okunamadı\nTOPLAM *500,00'));
+  assert.equal(p.kdvHesapKaniti,true);
+  assert.equal(otomatikOnay(p,[],{guven:95,tarihGuven:95}),false);
+  assert.equal(kdvHesabiDogrula(p,{...p}),true);
+  assert.equal(kdvHesabiDogrula(p,{...p,receiptNo:'2'}),false);
+  assert.equal(kdvHesabiDogrula(p,{...p,vatLines:[{rate:20,baseCents:45455,vatCents:4545}]}),false);
+  assert.equal(otomatikOnay({...p,kdvHesapDogrulandi:true},[],{guven:95,tarihGuven:95}),true);
+});
+test('karma KDV yevmiyesi 3 matrah, 3 KDV ve 1 ödeme satırı olarak dengelenir', () => {
+  const p=normalize(metindenAyristir('TEST MARKET\nTARİH 01.12.2026\nFİŞ NO: 0001\nEKMEK %1 *101,00\nYEMEK %10 *110,00\nTEMİZLİK %20 *120,00\nTOPKDV *31,00\nTOPLAM *331,00\nNAKİT *331,00'));
+  const rows=yevmiyeSatirlari(p,{gider:'770.01',kdv1:'191.01',kdv10:'191.10',kdv20:'191.20',kasa:'100.01'});
+  assert.equal(rows.length,7);
+  assert.deepEqual(rows.filter(x=>x.tur==='kdv').map(x=>[x.oran,x.borc]),[[1,100],[10,1000],[20,2000]]);
+  assert.equal(rows.reduce((s,x)=>s+x.borc,0),33100);
+  assert.equal(rows.reduce((s,x)=>s+x.alacak,0),33100);
 });

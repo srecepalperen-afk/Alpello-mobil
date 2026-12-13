@@ -4,7 +4,7 @@ import { ocr, griJpeg } from './ocr.js';
 import {
   metindenAyristir, normalize, dogrula, hataVar, mukerrerBul, kurus, tl, tarihTR, matrah,
   vergiNoGecerli, KDV_ORANLARI, tekOranBul, okumaEksikleri, okumaBirlestir, gerekceyleOnaylanabilir, kdvDurumu, konaklamaOrani,
-  fisMi, otomatikOnay,
+  fisMi, otomatikOnay, kdvHesabiDogrula,
 } from './parser.js';
 import { parolaZayif } from './crypto.js';
 import { yedekOlustur, yedekOku } from './backup.js';
@@ -12,7 +12,7 @@ import { csvOlustur, excelOlustur, lucaOlustur, lucaHazirla, sablonDurumu, sablo
 import { xlsxBasliklar } from './xlsx.js';
 
 import { PdfYazici, parcala } from './archive.js';
-const SURUM = '0.7.5';
+const SURUM = '0.7.6';
 const SAYFA = 60;
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -246,7 +246,7 @@ async function dosyalariKaydet(dosyalar,mk,partiId) {
       };
       await kayitYaz(r, foto);
       eklenen++;
-      kuyrukCiz(); kuyrukCalistir();
+      kuyrukCiz(); // bütün fotoğraflar kaydedilmeden OCR/PDF başlatılmaz
     } catch (e) {
       hatalar.push(`${d.name || 'Fotoğraf'}: ${e.message}`);
     }
@@ -352,22 +352,26 @@ async function birFisOku(r) {
     if (!r.bolge && ilk.tumu.length > 1) await cokluFisAyir(r, foto, ilk.tumu);
     let p = metindenAyristir(ilk.metin);
     let f = normalize(p);
+    const ilkHesap = normalize(p);
+    let hesapDogrulandi = false;
     let metin = ilk.metin, gecis = 1;
-    const ekOkuma = sonuc => {
+    const ekOkuma = (sonuc, bagimsiz = false) => {
       for (const m of [...new Set([sonuc.metin, sonuc.hamMetin].filter(x => x?.trim()))]) {
-        if (metin.includes(m)) continue;
         const aday = metindenAyristir(m);
-        f = okumaBirlestir(f, normalize(aday));
+        const g = normalize(aday);
+        if (bagimsiz && sonuc.guven >= 70 && kdvHesabiDogrula(ilkHesap,g)) hesapDogrulandi = true;
+        if (metin.includes(m)) continue;
+        f = okumaBirlestir(f, g);
         p.notlar = [...new Set([...p.notlar, ...aday.notlar])];
         metin += '\n\n--- ek okuma ---\n' + m;
       }
     };
     if (ilk.hamMetin && ilk.hamMetin !== ilk.metin) ekOkuma({ metin: ilk.hamMetin });
-    const eksik = () => okumaEksikleri(f).length || f.tutarDuzeltildi || f.kvDuzeltildi || f.okumaCakismasi;
+    const eksik = () => okumaEksikleri(f).length || (f.tutarDuzeltildi && !hesapDogrulandi) || f.kvDuzeltildi || f.okumaCakismasi;
     if (eksik()) {
       try {
         const ikinci = await ocr.ikinci(4);
-        ekOkuma(ikinci);
+        ekOkuma(ikinci, true);
         gecis = 2;
       } catch (e) {
         if (!metin.trim()) throw e;
@@ -375,7 +379,7 @@ async function birFisOku(r) {
       }
     }
     if (eksik()) {
-      try { ekOkuma(await ocr.ikinci(11, true)); gecis = 3; }
+      try { ekOkuma(await ocr.ikinci(11, true), true); gecis = 3; }
       catch (e) { p.notlar.push('Üçüncü okuma tamamlanamadı: ' + e.message); }
     }
     ocr.birak();
@@ -396,6 +400,10 @@ async function birFisOku(r) {
       f = okumaBirlestir(f, normalize(r.fis));
       notlar.push('Önceki kayıt ile eksik alanlar karşılaştırıldı.');
     }
+    if (hesapDogrulandi && !f.okumaCakismasi && kdvHesabiDogrula(ilkHesap,f)) {
+      f.kdvHesapDogrulandi = true;
+      notlar.push('KDV hesabı iki bağımsız görüntü geçişinde doğrulandı.');
+    } else delete f.kdvHesapDogrulandi;
     if (f.okumaCakismasi) notlar.push('Okuma sonuçları çelişiyor; otomatik onay kapatıldı.');
     const bilinen = bilinenUnvan(f.vkn);
     if (bilinen && bilinen !== f.merchant) { f.merchant = bilinen; notlar.push('Satıcı ünvanı, bu VKN\'nin daha önce onaylanmış ünvanından alındı.'); }
@@ -478,7 +486,7 @@ function seriListeCiz() {
     const f = r.fis;
     return `<tr><th scope="row"><button type="button" class="btn" data-seri-id="${esc(r.id)}">${esc(f.merchant || r.fileName || 'Fiş')}</button><small>${esc(f.receiptNo || '–')} · ${tarihTR(f.date) || '–'}</small></th>
       <td>${t(matrah(f))}</td><td>${t(f.vatCents)}${f.vatLines.length ? `<small>${f.vatLines.map(x => '%' + esc(x.rate)).join(' / ')}</small>` : ''}</td>
-      <td>${t(f.totalCents)}</td><td>${r.status === 'onaylandi' ? 'Hazır' : DURUM[r.status]}</td></tr>`;
+      <td>${t(f.totalCents)}</td><td>${r.status === 'onaylandi' ? (r.onayKaynak === 'otomatik' ? 'Otomatik hazır' : 'Hazır') : DURUM[r.status]}${r.status === 'kontrol' || r.status === 'okunamadi' ? `<small>${esc(kayitUyarilari(r)[0]?.mesaj || r.ocrNot || 'Okuma güveni yetersiz.')}</small>` : ''}</td></tr>`;
   }).join('');
 }
 
