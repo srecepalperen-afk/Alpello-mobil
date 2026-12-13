@@ -12,7 +12,7 @@ import { csvOlustur, excelOlustur, lucaOlustur, lucaHazirla, sablonDurumu, sablo
 import { xlsxBasliklar } from './xlsx.js';
 
 import { PdfYazici, parcala } from './archive.js';
-const SURUM = '0.7.2';
+const SURUM = '0.7.4';
 const SAYFA = 60;
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
