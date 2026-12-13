@@ -1,0 +1,6 @@
+name = "alpello-vision"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+[vars]
+ALPELLO_ORIGIN = "https://srecepalperen-afk.github.io"
+OPENAI_MODEL = "gpt-4.1-mini"

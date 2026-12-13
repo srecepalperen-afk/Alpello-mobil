@@ -1,6 +1,7 @@
 // ALPELLO Mobil v0.3 — uygulama akışı
 import * as store from './store.js';
 import { ocr, griJpeg } from './ocr.js';
+import { visionUrl, visionBaglanti, visionOku, visionKirp, visionAday, visionUyum } from './vision.js';
 import {
   metindenAyristir, normalize, dogrula, hataVar, mukerrerBul, kurus, tl, tarihTR, matrah,
   vergiNoGecerli, KDV_ORANLARI, tekOranBul, okumaEksikleri, okumaBirlestir, gerekceyleOnaylanabilir, kdvDurumu, konaklamaOrani,
@@ -12,7 +13,8 @@ import { csvOlustur, excelOlustur, lucaOlustur, lucaHazirla, sablonDurumu, sablo
 import { xlsxBasliklar } from './xlsx.js';
 
 import { PdfYazici, parcala } from './archive.js';
-const SURUM = '0.7.6';
+const SURUM = '0.8.0';
+let visionAyar = null;
 const SAYFA = 60;
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -75,6 +77,7 @@ function kayitUyarilari(r) {
   const u = [];
   if (!r.taxpayerId || !mukellef(r.taxpayerId)) u.push({ alan: 'taxpayerId', seviye: 'hata', mesaj: 'Mükellef seçilmedi.' });
   for (const m of mukerrerBul(r, D.kayitlar)) u.push({ alan: 'receiptNo', seviye: m.seviye, mesaj: m.mesaj });
+  if(r.visionMode && !r.visionVerified)u.push({alan:'totalCents',seviye:'uyari',mesaj:'Görsel AI sonucu iki okumayla doğrulanmadı.'});
   return u.concat(dogrula(r.fis));
 }
 
@@ -317,6 +320,7 @@ function otomatikOnaylanabilir(r) {
   const f = r.fis;
   if (okumaEksikleri(f).length) return false;
   if (!['dagitildi', 'kdvsiz'].includes(kdvDurumu(f))) return false;
+  if(r.visionMode)return r.visionVerified===true&&!kayitUyarilari(r).length;
   // Sayfa ve tarih güveni, hesapla onarılmış değer ve tüm doğrulama uyarıları (parser.otomatikOnay)
   return otomatikOnay(f, kayitUyarilari(r), { guven: r.ocrGuven, tarihGuven: r.ocrTarihGuven });
 }
@@ -340,6 +344,34 @@ async function cokluFisAyir(r, foto, bolgeler) {
   bildir(`Fotoğrafta ${bolgeler.length} fiş bulundu; her biri ayrı kayıt olarak okunuyor.`, 4000);
 }
 
+async function aiFisOku(r,foto,ayar){
+ r.visionMode=true;r.visionVerified=false;delete r.ocrGuven;delete r.ocrTarihGuven;delete r.approvedAt;delete r.onayKaynak;
+ let goruntu=await visionKirp(foto,r.visionBox,r.bolge);
+ D.ocrMetin='Görsel AI fişi inceliyor…';kuyrukCiz();
+ let belgeler=await visionOku(ayar,goruntu);
+ if(belgeler.length>1){
+  if(r.visionBox||r.bolge||r.cokluFoto)throw Error('Ayrılmış bölgede birden fazla belge algılandı.');
+  for(let i=1;i<belgeler.length;i++){
+   const id=r.id+'-ai-'+(i+1);if(D.kayitlar.some(x=>x.id===id))continue;
+   const y={...r,id,status:'bekliyor',fis:normalize({}),raw:'',ocrNot:'',hasCrop:false,visionBox:belgeler[i].box,cokluFoto:{sira:i+1,adet:belgeler.length,kaynak:r.id},fotoKaynak:r.fotoKaynak||r.id,fileHash:(r.fileHash||'')+'#ai'+(i+1),created:new Date(Date.parse(r.created)+i).toISOString()};
+   await kayitYaz(y);
+  }
+  r.visionBox=belgeler[0].box;r.cokluFoto={sira:1,adet:belgeler.length};await kayitYaz(r);
+  goruntu=await visionKirp(foto,r.visionBox);belgeler=await visionOku(ayar,goruntu);
+ }
+ if(belgeler.length!==1)throw Error('Tek belge güvenilir biçimde ayrıştırılamadı.');
+ const a=visionAday(belgeler[0]);r.fis=a.fis;r.raw=belgeler[0].raw;r.ocrNot='Görsel AI okuması.';
+ if(belgeler[0].kind!=='receipt'){r.status='kontrol';r.ocrNot+=' Mali fiş olduğu doğrulanmadı.';return;}
+ D.ocrMetin='Görsel AI ikinci doğrulamayı yapıyor…';kuyrukCiz();
+ try{
+  const ikinci=await visionOku(ayar,goruntu,true);
+  if(ikinci.length===1){const b=visionAday(ikinci[0]);r.raw+='\n--- Görsel AI ikinci okuma ---\n'+ikinci[0].raw;r.visionVerified=visionUyum(a,b);}
+  if(!r.visionVerified)r.ocrNot+=' İkinci okuma ile tam doğrulama sağlanamadı.';
+ }catch(e){r.ocrNot+=' İkinci okuma: '+e.message;}
+ if(r.visionBox||r.bolge){try{await store.fotoParcaYaz(r.id,'crop',goruntu);r.hasCrop=true;}catch{}}
+ if(D.ayar.otomatikOnay !== false && otomatikOnaylanabilir(r)){r.status='onaylandi';r.onayKaynak='otomatik';r.approvedAt=new Date().toISOString();r.ocrNot+=' İki AI okuması ve yerel muhasebe kontrolleri uyuştu.';}
+ else r.status='kontrol';
+}
 async function birFisOku(r) {
   r.status = 'okunuyor';
   await kayitYaz(r);
@@ -347,6 +379,8 @@ async function birFisOku(r) {
   try {
     const foto = await fotoGetir(r, 'full');
     if (!foto) throw new Error('Fotoğraf bulunamadı.');
+    if(visionAyar){await aiFisOku(r,foto,visionAyar);await kayitYaz(r);if(D.detayId===r.id)await detayAc(r.id);return;}
+    if(r.visionBox||r.visionMode)throw Error('AI fişi: Görsel AI bağlantısını yeniden açın.');
     // 1. geçiş: kırp, perspektifi düzelt, gölgeyi gider, oku (kayıt çoklu fotoğraftan ayrıldıysa kendi bölgesi)
     const ilk = await ocr.oku(foto, 6, r.bolge || null);
     if (!r.bolge && ilk.tumu.length > 1) await cokluFisAyir(r, foto, ilk.tumu);
@@ -929,6 +963,7 @@ async function ayarlarCiz() {
   $('#yedekDurum').textContent = D.ayar.sonYedek ? `Son yedek: ${new Date(D.ayar.sonYedek).toLocaleString('tr-TR')}` : 'Henüz yedek alınmadı.';
   const d = sablonDurumu(D.ayar.luca);
   $('#lucaDurum').innerHTML = d.hazir ? '<b class="isaret ok">✓ Şablon onaylı.</b>' : `<b class="isaret yok">Hazır değil.</b> ${esc(d.neden)}`;
+  $('#visionDurum').textContent=visionAyar?'Görsel AI bu oturumda yapılandırıldı.':'Görsel AI bağlı değil; cihaz içi OCR etkin.';
   $('#otomatikOnay').checked = D.ayar.otomatikOnay !== false;
   $('#otomatikPdf').checked = D.ayar.otomatikPdf !== false;
   const b = await store.depolamaBilgisi();
@@ -1408,6 +1443,21 @@ function bagla() {
     }
   });
   $('#kilitSuresi').addEventListener('change', e => ayarYaz({ kilitDk: Number(e.target.value) }));
+  $('#btnVisionBagla').addEventListener('click',async()=>{
+    if(D.kuyrukCalisiyor)return bildir('Önce mevcut okuma sırasını tamamlayın.');
+    const v=await sor({baslik:'Görsel AI bağlantısı',mesaj:'Fotoğraflar seçilen HTTPS sunucusuna ve AI sağlayıcısına gönderilir. Yalnız yetkili olduğunuz belgelerde kullanın. OpenAI API anahtarını değil ALPELLO bağlantı kodunu girin. Bağlantı yalnız bu oturumda geçerlidir.',alanlar:[{ad:'url',etiket:'Sunucu HTTPS adresi'},{ad:'token',etiket:'ALPELLO bağlantı kodu',tip:'password'}],evet:'Bağla ve görsel gönderimine izin ver',dogrula:v=>{try{visionUrl(v.url);return v.token.length<32?'Bağlantı kodu en az 32 karakter olmalı.':'';}catch(e){return e.message;}}});
+    if(!v)return;
+    const ayar={url:visionUrl(v.url),token:v.token};
+    const btn=$('#btnVisionBagla');
+    btn.disabled=true;
+    try{
+      await visionBaglanti(ayar);
+      if(D.kuyrukCalisiyor)return bildir('Önce mevcut okuma sırasını tamamlayın.');
+      visionAyar=ayar;ayarlarCiz();bildir('Görsel AI sunucusuna bağlanıldı.');
+    }catch(e){bildir('Görsel AI bağlanamadı: '+e.message,5000);}
+    finally{btn.disabled=false;}
+  });
+  $('#btnVisionKapat').addEventListener('click',()=>{if(D.kuyrukCalisiyor)return bildir('Önce okuma sırasını tamamlayın.');visionAyar=null;ayarlarCiz();});
   $('#otomatikOnay').addEventListener('change', e => ayarYaz({ otomatikOnay: e.target.checked }));
   $('#otomatikPdf').addEventListener('change', e => ayarYaz({ otomatikPdf: e.target.checked }));
   $('#btnOcrHazirla').addEventListener('click', async () => {
