@@ -11,4 +11,8 @@ test('missing total not invented',()=>assert.equal(visionAday({...x,total:null})
 test('different identity blocked',()=>assert.equal(visionUyum(visionAday(x),visionAday({...x,no:'2'})),false));
 test('matching readings',()=>assert.equal(visionUyum(visionAday(x),visionAday(x)),true));
 test('overlap rejected',()=>assert.throws(()=>visionBelgeler({receipts:[x,x]})));
-test('HTTPS only',()=>{assert.throws(()=>visionUrl('http://example.com'));assert.equal(visionUrl('https://example.com/'),'https://example.com');});
+test('yalnız pilot HTTPS Worker kökü kabul edilir',()=>{
+ const url='https://alpello-vision.ornek.workers.dev';
+ assert.equal(visionUrl(url+'/'),url);
+ for(const bad of ['http://example.com','https://example.com',url+'/read',url+':8443',url+'?key=x','https://other.ornek.workers.dev']) assert.throws(()=>visionUrl(bad));
+});

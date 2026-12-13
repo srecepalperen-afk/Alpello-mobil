@@ -18,6 +18,9 @@ test('AI worker rejects unconfigured, unauthorized, wrong-origin and malformed r
   assert.equal((await worker.fetch(req({headers:{'Content-Type':'text/plain'}}),env)).status,415);
   assert.equal((await worker.fetch(req({body:new Uint8Array([1,2,3,4])}),env)).status,415);
   assert.equal((await worker.fetch(req({path:'/other'}),env)).status,404);
+  const health=await worker.fetch(req({method:'GET',path:'/health'}),env);
+  assert.deepEqual(await health.json(),{ready:true});
+  assert.equal((await worker.fetch(req({method:'GET',path:'/health',headers:{Authorization:'Bearer wrong'}}),env)).status,401);
   assert.equal(calls,0);
   const preflight=await worker.fetch(req({method:'OPTIONS'}),env);
   assert.equal(preflight.status,204);

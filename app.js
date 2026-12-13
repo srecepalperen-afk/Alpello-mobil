@@ -1,7 +1,7 @@
 // ALPELLO Mobil v0.3 — uygulama akışı
 import * as store from './store.js';
 import { ocr, griJpeg } from './ocr.js';
-import { visionUrl, visionOku, visionKirp, visionAday, visionUyum } from './vision.js';
+import { visionUrl, visionBaglanti, visionOku, visionKirp, visionAday, visionUyum } from './vision.js';
 import {
   metindenAyristir, normalize, dogrula, hataVar, mukerrerBul, kurus, tl, tarihTR, matrah,
   vergiNoGecerli, KDV_ORANLARI, tekOranBul, okumaEksikleri, okumaBirlestir, gerekceyleOnaylanabilir, kdvDurumu, konaklamaOrani,
@@ -1446,7 +1446,16 @@ function bagla() {
   $('#btnVisionBagla').addEventListener('click',async()=>{
     if(D.kuyrukCalisiyor)return bildir('Önce mevcut okuma sırasını tamamlayın.');
     const v=await sor({baslik:'Görsel AI bağlantısı',mesaj:'Fotoğraflar seçilen HTTPS sunucusuna ve AI sağlayıcısına gönderilir. Yalnız yetkili olduğunuz belgelerde kullanın. OpenAI API anahtarını değil ALPELLO bağlantı kodunu girin. Bağlantı yalnız bu oturumda geçerlidir.',alanlar:[{ad:'url',etiket:'Sunucu HTTPS adresi'},{ad:'token',etiket:'ALPELLO bağlantı kodu',tip:'password'}],evet:'Bağla ve görsel gönderimine izin ver',dogrula:v=>{try{visionUrl(v.url);return v.token.length<32?'Bağlantı kodu en az 32 karakter olmalı.':'';}catch(e){return e.message;}}});
-    if(v){visionAyar={url:visionUrl(v.url),token:v.token};ayarlarCiz();bildir('Görsel AI ayarlandı; sunucu ilk okumada sınanacak.');}
+    if(!v)return;
+    const ayar={url:visionUrl(v.url),token:v.token};
+    const btn=$('#btnVisionBagla');
+    btn.disabled=true;
+    try{
+      await visionBaglanti(ayar);
+      if(D.kuyrukCalisiyor)return bildir('Önce mevcut okuma sırasını tamamlayın.');
+      visionAyar=ayar;ayarlarCiz();bildir('Görsel AI sunucusuna bağlanıldı.');
+    }catch(e){bildir('Görsel AI bağlanamadı: '+e.message,5000);}
+    finally{btn.disabled=false;}
   });
   $('#btnVisionKapat').addEventListener('click',()=>{if(D.kuyrukCalisiyor)return bildir('Önce okuma sırasını tamamlayın.');visionAyar=null;ayarlarCiz();});
   $('#otomatikOnay').addEventListener('change', e => ayarYaz({ otomatikOnay: e.target.checked }));

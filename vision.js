@@ -25,7 +25,22 @@ export function visionBelgeler(x){
  for(let i=0;i<b.length;i++)for(let j=i+1;j<b.length;j++){const p=b[i].box,q=b[j].box;const o=Math.max(0,Math.min(p[2],q[2])-Math.max(p[0],q[0]))*Math.max(0,Math.min(p[3],q[3])-Math.max(p[1],q[1]));if(o>0.15*Math.min((p[2]-p[0])*(p[3]-p[1]),(q[2]-q[0])*(q[3]-q[1])))throw Error('Fiş bölgeleri çakışıyor.');}
  return [...b].sort((a,b)=>a.box[1]-b.box[1]||a.box[0]-b.box[0]);
 }
-export function visionUrl(s){const u=new URL(s);if(u.protocol!=='https:'||u.username||u.password||u.search||u.hash)throw Error('HTTPS sunucu adresi gerekli.');return u.href.replace(/\/$/,'');}
+export function visionUrl(s) {
+  const u = new URL(s);
+  if (u.protocol !== 'https:' || !/^alpello-vision\.[a-z0-9-]+\.workers\.dev$/.test(u.hostname) ||
+      u.port || u.username || u.password || u.pathname !== '/' || u.search || u.hash) {
+    throw Error('ALPELLO Worker adresi gerekli: https://alpello-vision.<hesap>.workers.dev');
+  }
+  return u.origin;
+}
+export async function visionBaglanti(ayar) {
+  const r = await fetch(visionUrl(ayar.url) + '/health', {
+    headers: { Authorization: 'Bearer ' + ayar.token },
+    credentials: 'omit', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(10000),
+  });
+  if (!r.ok) throw Error('AI sunucusu HTTP ' + r.status);
+  if ((await r.json()).ready !== true) throw Error('AI sunucusu hazır değil.');
+}
 export async function visionOku(ayar,blob,verify=false){
  const ac=new AbortController(),t=setTimeout(()=>ac.abort(),120000);
  try{const r=await fetch(visionUrl(ayar.url)+'/read',{method:'POST',headers:{Authorization:'Bearer '+ayar.token,'Content-Type':'image/jpeg','X-ALPELLO-Verify':verify?'1':'0'},body:blob,credentials:'omit',cache:'no-store',redirect:'error',signal:ac.signal});if(!r.ok)throw Error('AI sunucusu HTTP '+r.status);return visionBelgeler(await r.json());}finally{clearTimeout(t);}
