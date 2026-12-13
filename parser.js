@@ -526,6 +526,7 @@ export function normalize(r = {}) {
   if (r.kvDuzeltildi) f.kvDuzeltildi = true;
   if (r.bilgiFisi) f.bilgiFisi = true;
   if (r.tutarDuzeltildi) f.tutarDuzeltildi = true;
+  if (r.okumaCakismasi) f.okumaCakismasi = true;
   const netT = f.totalCents === null ? null : f.totalCents - (f.kvCents || 0);
   if (!f.vatLines.length && f.vatCents > 0 && netT > f.vatCents && !f.oranBelirsiz) {
     const r = tekOranBul(netT, f.vatCents, f.date, 1);
@@ -613,6 +614,7 @@ export function dogrula(f, { bugunIso = bugun() } = {}) {
     const fark = Math.round(net * r / (100 + r)) - f.vatCents;
     if (fark !== 0 && Math.abs(fark) <= 3) e('totalCents', 'uyari', `Toplam ve KDV %${r} oranıyla ${Math.abs(fark)} kuruş tutmuyor; toplamın ve KDV'nin son rakamlarını fişle karşılaştırın.`);
   }
+  if (f.okumaCakismasi) e('totalCents', 'uyari', 'Okuma geçişleri farklı bilgiler verdi; orijinal fişle karşılaştırın.');
   if (f.bilgiFisi) e('merchant', 'uyari', 'Bu bir bilgi fişi: gider belgesi e-Arşiv faturadır. Faturanın ayrıca alındığını kontrol edin.');
   // KDV 0,00 ise fiş KDV'siz kabul edilir (oran satırı gerekmez); KDV okunamadıysa yukarıda "KDV tutarı yok" hatası verilir
   if (!L.length && f.vatCents > 0) e('vatLines', 'hata', 'KDV oran dağılımı (%1/%10/%20) girilmedi.');
@@ -630,7 +632,7 @@ export function otomatikOnay(f, uyarilar, { guven = 0, tarihGuven = null } = {})
   if (uyarilar.length) return false;
   if ((guven ?? 0) < 70) return false;
   if (tarihGuven === null || tarihGuven === undefined || tarihGuven < 85) return false;
-  if (f.kvDuzeltildi || f.tutarDuzeltildi) return false;
+  if (f.kvDuzeltildi || f.tutarDuzeltildi || f.okumaCakismasi) return false;
   return true;
 }
 
@@ -800,7 +802,10 @@ export function okumaBirlestir(a, b) {
   if (!f.payment && b.payment) f.payment = b.payment;
   if (f.kvCents === null && b.kvCents !== null && b.kvCents !== undefined) { f.kvCents = b.kvCents; f.kvRate = b.kvRate; }
   if (b.bilgiFisi) f.bilgiFisi = true;
-  if (a.tutarDuzeltildi) f.tutarDuzeltildi = true;
+  if (a.tutarDuzeltildi || b.tutarDuzeltildi) f.tutarDuzeltildi = true;
+  if (a.kvDuzeltildi || b.kvDuzeltildi) f.kvDuzeltildi = true;
+  const mevcut = v => v !== null && v !== undefined && v !== '';
+  if (a.okumaCakismasi || b.okumaCakismasi || ['date','receiptNo','totalCents','vatCents','kvCents'].some(k => mevcut(a[k]) && mevcut(b[k]) && a[k] !== b[k]) || (vergiNoGecerli(a.vkn) && vergiNoGecerli(b.vkn) && a.vkn !== b.vkn)) f.okumaCakismasi = true;
   // 1. okumada toplam KDV'yi kuruşu kuruşuna tutmuyor, 2. okumada aynı KDV ile tam tutuyorsa 2. okumanın toplamı alınır
   if (kurusFarki(f) && b.totalCents !== null && b.vatCents === f.vatCents && b.totalCents !== f.totalCents
       && kurusFarki({ ...f, totalCents: b.totalCents, kvCents: b.kvCents ?? f.kvCents }) === 0) {

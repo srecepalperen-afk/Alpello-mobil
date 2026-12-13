@@ -353,33 +353,50 @@ async function birFisOku(r) {
     let p = metindenAyristir(ilk.metin);
     let f = normalize(p);
     let metin = ilk.metin, gecis = 1;
-    if (okumaEksikleri(f).length || f.tutarDuzeltildi || f.kvDuzeltildi) {
+    const ekOkuma = sonuc => {
+      for (const m of [...new Set([sonuc.metin, sonuc.hamMetin].filter(x => x?.trim()))]) {
+        if (metin.includes(m)) continue;
+        const aday = metindenAyristir(m);
+        f = okumaBirlestir(f, normalize(aday));
+        p.notlar = [...new Set([...p.notlar, ...aday.notlar])];
+        metin += '\n\n--- ek okuma ---\n' + m;
+      }
+    };
+    if (ilk.hamMetin && ilk.hamMetin !== ilk.metin) ekOkuma({ metin: ilk.hamMetin });
+    const eksik = () => okumaEksikleri(f).length || f.tutarDuzeltildi || f.kvDuzeltildi || f.okumaCakismasi;
+    if (eksik()) {
       try {
         const ikinci = await ocr.ikinci(4);
-        const p2 = metindenAyristir(ikinci.metin);
-        f = okumaBirlestir(f, normalize(p2));
-        p = { ...p, notlar: [...new Set([...p.notlar, ...p2.notlar])] };
-        metin += '\n\n--- 2. okuma ---\n' + ikinci.metin;
+        ekOkuma(ikinci);
         gecis = 2;
       } catch (e) {
         if (!metin.trim()) throw e;
         p.notlar.push(`İlk okumadaki alanlar korundu. İkinci okuma tamamlanamadı: ${e.message}`);
       }
     }
+    if (eksik()) {
+      try { ekOkuma(await ocr.ikinci(11, true)); gecis = 3; }
+      catch (e) { p.notlar.push('Üçüncü okuma tamamlanamadı: ' + e.message); }
+    }
     ocr.birak();
     // Çoklu fotoğraftan ayrılan bölge mali fiş değilse (kredi kartı slipi, kesik/yazısız parça) kayıt oluşturmaz
     if (r.cokluFoto) {
       const fm = fisMi(metin, f);
       if (!fm.fis) {
-        await kayitSilFotoKoru(r.id);
-        D.atlananBolge = (D.atlananBolge || 0) + 1;
-        bildir(`Fotoğraftaki bir bölge fiş olarak alınmadı (${fm.neden}).`, 3000);
-        r.silindi = true;
+        // OCR belirsizken mali belgeyi silme; kullanıcı orijinal bölgeyi inceleyebilsin.
+        r.status = 'okunamadi'; r.ocrNot = 'Bölge doğrulanamadı: ' + fm.neden;
+        await kayitYaz(r);
+        if (D.detayId === r.id) detayDoldur(r);
         return;
       }
     }
     if (!metin.trim()) throw new Error('Fotoğrafta yazı bulunamadı. Daha net bir fotoğraf çekin ya da elle girin.');
     const notlar = [...p.notlar];
+    if (r.raw && r.fis && okumaEksikleri(f).length) {
+      f = okumaBirlestir(f, normalize(r.fis));
+      notlar.push('Önceki kayıt ile eksik alanlar karşılaştırıldı.');
+    }
+    if (f.okumaCakismasi) notlar.push('Okuma sonuçları çelişiyor; otomatik onay kapatıldı.');
     const bilinen = bilinenUnvan(f.vkn);
     if (bilinen && bilinen !== f.merchant) { f.merchant = bilinen; notlar.push('Satıcı ünvanı, bu VKN\'nin daha önce onaylanmış ünvanından alındı.'); }
     r.fis = f;
@@ -414,7 +431,7 @@ async function birFisOku(r) {
     r.ocrNot = e.message;
   }
   await kayitYaz(r);
-  if (D.detayId === r.id) detayDoldur(r);
+  if (D.detayId === r.id) await detayAc(r.id);
 }
 
 function kuyrukCiz() {
@@ -554,7 +571,9 @@ async function detayAc(id) {
   if (r.hasPhoto) {
     try {
       const b = (r.hasCrop && !D.orijinalGoster ? await store.fotoOku(id, 'crop') : null) || await fotoGetir(r, 'full');
-      if (b && D.detayId === id) { detayURL = URL.createObjectURL(b); $('#detayGorsel').src = detayURL; }
+      if (D.detayId !== id) return;
+      if (b) { detayURL = URL.createObjectURL(b); $('#detayGorsel').src = detayURL; }
+      else bildir('Fişin kayıtlı fotoğrafı bulunamadı.');
       $('#btnOrijinal').hidden = !r.hasCrop;
       $('#btnOrijinal').textContent = D.orijinalGoster ? 'Düzeltilmiş görüntüyü göster' : 'Orijinal fotoğrafı göster';
     } catch (e) { bildir(e.message); }

@@ -58,7 +58,7 @@ async function hazirla() {
 }
 
 self.onmessage = async ev => {
-  const { tip, id, gri, w, h, psm, dortgen } = ev.data || {};
+  const { tip, id, gri, w, h, psm, dortgen, ham } = ev.data || {};
   try {
     if (tip === 'hazirla') { await hazirla(); self.postMessage({ tip: 'hazir', id }); return; }
     await hazirla();
@@ -69,13 +69,13 @@ self.onmessage = async ev => {
       sonOn = r.on;
       // Kırpılmış görüntünün bir kopyası arşiv/PDF için ana iş parçacığına gönderilir
       const kirpik = r.on.g.slice();
-      self.postMessage({ tip: 'sonuc', id, metin: r.metin, guven: r.guven, tarihGuven: r.tarihGuven, dortgen: r.on.dortgen, tumu: r.on.tumu, kirpildi: r.on.kirpildi,
+      self.postMessage({ tip: 'sonuc', id, metin: r.metin, hamMetin: r.hamMetin, guven: r.guven, tarihGuven: r.tarihGuven, dortgen: r.on.dortgen, tumu: r.on.tumu, kirpildi: r.on.kirpildi,
         kirpik, kw: r.on.w, kh: r.on.h }, [kirpik.buffer]);
     } else if (tip === 'ikinci') {
       if (!sonOn) throw new Error('İkinci geçiş için görüntü yok.');
       durum('İkinci okuma…', 0);
-      const r = self.AlpelloOcr.ikinciGecis(M, api, self.AlpelloOnisleme, sonOn, { psm: psm || 4 });
-      self.postMessage({ tip: 'sonuc', id, metin: r.metin, guven: r.guven });
+      const r = self.AlpelloOcr.ikinciGecis(M, api, self.AlpelloOnisleme, sonOn, { psm: psm || 4, ham: !!ham, hedefli: !ham });
+      self.postMessage({ tip: 'sonuc', id, metin: r.metin, hamMetin: r.hamMetin, guven: r.guven });
     } else if (tip === 'birak') {
       sonOn = null;
       self.postMessage({ tip: 'sonuc', id });

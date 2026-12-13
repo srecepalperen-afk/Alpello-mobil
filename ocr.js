@@ -103,13 +103,13 @@ class OcrMotoru {
   async oku(blob, psm = 6, dortgen = null) {
     const { gri, w, h } = await griGoruntu(blob);
     const s = await this._gonder({ tip: 'oku', gri, w, h, psm, dortgen }, [gri.buffer]);
-    return { metin: s.metin, guven: s.guven, tarihGuven: s.tarihGuven ?? null, kirpildi: s.kirpildi, dortgen: s.dortgen, tumu: s.tumu || [], kirpik: { g: s.kirpik, w: s.kw, h: s.kh } };
+    return { metin: s.metin, hamMetin: s.hamMetin, guven: s.guven, tarihGuven: s.tarihGuven ?? null, kirpildi: s.kirpildi, dortgen: s.dortgen, tumu: s.tumu || [], kirpik: { g: s.kirpik, w: s.kw, h: s.kh } };
   }
 
   /** 2. geçiş: aynı fişin ikilileştirilmiş görüntüsüyle (yalnızca eksik alan varsa çağrılır) */
-  async ikinci(psm = 4) {
-    const s = await this._gonder({ tip: 'ikinci', psm });
-    return { metin: s.metin, guven: s.guven };
+  async ikinci(psm = 4, ham = false) {
+    const s = await this._gonder({ tip: 'ikinci', psm, ham });
+    return { metin: s.metin, hamMetin: s.hamMetin, guven: s.guven };
   }
 
   birak() { if (this.isci) this._gonder({ tip: 'birak' }).catch(() => {}); }

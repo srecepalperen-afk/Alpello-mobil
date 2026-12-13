@@ -60,6 +60,8 @@
         if (i < 0) i = kelimeler.findIndex(k => /\d/.test(k.t));
         if (i < 0) { metinler.push(duz); continue; }
         const parca = kelimeler.slice(i);
+        // Tarih + FİŞ NO veya birden fazla etiket aynı satırdaysa rakam kısıtı etiketleri silebilir.
+        if (parca.some(k => /[A-HJ-KM-NP-ZÇĞİÖŞÜ]/i.test(k.t))) { metinler.push(duz); continue; }
         const y0 = Math.min(...kelimeler.map(k => k.y)), y1 = Math.max(...kelimeler.map(k => k.y + k.h));
         const x0 = Math.max(0, parca[0].x - 6), x1 = Math.min(gw, Math.max(...parca.map(k => k.x + k.w)) + 8);
         const pay = Math.round((y1 - y0) * 0.25);
@@ -92,16 +94,16 @@
     const r = tani(M, api, O.pgm(on.g, on.w, on.h), psm);
     let metin = r.metin, duzeltilen = 0, anahtarGuven = null, tarihGuven = null, tarihUyum = null;
     if (hedefli) ({ metin, duzeltilen, anahtarGuven, tarihGuven, tarihUyum } = hedefliDuzelt(api, r, on.w, on.h));
-    return { metin, guven: r.guven, anahtarGuven, tarihGuven, tarihUyum, on, duzeltilen };
+    return { metin, hamMetin: r.metin, guven: r.guven, anahtarGuven, tarihGuven, tarihUyum, on, duzeltilen };
   }
 
   /** 2. geçiş: ikilileştirilmiş görüntü ve farklı sayfa düzeni */
-  function ikinciGecis(M, api, O, on, { psm = 6, hedefli = true } = {}) {
-    const b = O.sauvola(on.g, on.w, on.h);
+  function ikinciGecis(M, api, O, on, { psm = 6, hedefli = true, ham = false } = {}) {
+    const b = ham ? on.g : O.sauvola(on.g, on.w, on.h);
     const r = tani(M, api, O.pgm(b, on.w, on.h), psm);
     let metin = r.metin, duzeltilen = 0;
     if (hedefli) ({ metin, duzeltilen } = hedefliDuzelt(api, r, on.w, on.h));
-    return { metin, guven: r.guven, duzeltilen };
+    return { metin, hamMetin: r.metin, guven: r.guven, duzeltilen };
   }
 
   const api = { ocrOku, ikinciGecis, hedefliDuzelt, tsvSatirlari };
