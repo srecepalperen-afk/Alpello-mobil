@@ -1,4 +1,5 @@
 // ALPELLO Mobil v0.3 — uygulama akışı
+import {yerel, tablo, hazirla, belge} from './import.js';
 import * as store from './store.js';
 import { ocr, griJpeg } from './ocr.js';
 import {
@@ -12,7 +13,7 @@ import { csvOlustur, excelOlustur, lucaOlustur, lucaHazirla, sablonDurumu, sablo
 import { xlsxBasliklar } from './xlsx.js';
 
 import { PdfYazici, parcala } from './archive.js';
-const SURUM = '0.7.6';
+const SURUM = '0.8.0';
 const SAYFA = 60;
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -347,6 +348,24 @@ async function birFisOku(r) {
   try {
     const foto = await fotoGetir(r, 'full');
     if (!foto) throw new Error('Fotoğraf bulunamadı.');
+    let aiHata = '';
+    if ($('#zeka').checked && !$('#yerelAlan').hidden && !r.bolge) {
+      D.ocrMetin = 'Yerel yapay zekâ fişi okuyor…'; kuyrukCiz();
+      let sonuc;
+      try {
+        const data = await yerel('vision',foto);
+        const fis = belge(data);
+        if (!(fis.totalCents > 0) || !fis.merchant || !fis.date) throw Error('Eksik belge');
+        sonuc = {fis, raw:JSON.stringify(data,null,2)};
+      } catch { aiHata = 'Yapay zekâ sonucu alınamadı veya eksik kaldı. OCR kullanıldı. '; }
+      if (sonuc) {
+        Object.assign(r,sonuc,{status:'kontrol',ocrNot:'Yerel yapay zekâ ile okundu. Fişle karşılaştırın.',ocrGecis:1});
+        delete r.ocrGuven; delete r.ocrTarihGuven; delete r.approvedAt; delete r.onayKaynak;
+        await kayitYaz(r);
+        if (D.detayId === r.id) await detayAc(r.id);
+        return;
+      }
+    }
     // 1. geçiş: kırp, perspektifi düzelt, gölgeyi gider, oku (kayıt çoklu fotoğraftan ayrıldıysa kendi bölgesi)
     const ilk = await ocr.oku(foto, 6, r.bolge || null);
     if (!r.bolge && ilk.tumu.length > 1) await cokluFisAyir(r, foto, ilk.tumu);
@@ -413,7 +432,7 @@ async function birFisOku(r) {
     r.ocrTarihGuven = ilk.tarihGuven;
     r.ocrGecis = gecis;
     if (r.cokluFoto) notlar.unshift(`Fotoğraftaki ${r.cokluFoto.adet} fişten ${r.cokluFoto.sira}. fiş.`);
-    r.ocrNot = notlar.join(' ');
+    r.ocrNot = aiHata + notlar.join(' ');
     // Kırpılmış ve düzeltilmiş fiş görüntüsü (A4 arşivi ve görüntüleme için; orijinal fotoğraf korunur)
     if (ilk.kirpildi && ilk.kirpik?.g) {
       try {
@@ -606,7 +625,7 @@ const kdvHtml = (x = { rate: 20, baseCents: null, vatCents: null }) => `<div cla
 
 function detayDoldur(r) {
   const f = r.fis, F = $('#fisFormu');
-  $('#detayBaslik').textContent = DURUM[r.status] + (r.onayKaynak === 'otomatik' ? ' (otomatik)' : r.onayKaynak === 'gerekce' ? ' (gerekçeli)' : '') + (r.source === 'manuel' ? ' · elle' : r.ocrGuven !== undefined ? ` · OCR %${r.ocrGuven}` : '');
+  $('#detayBaslik').textContent = DURUM[r.status] + (r.onayKaynak === 'otomatik' ? ' (otomatik)' : r.onayKaynak === 'gerekce' ? ' (gerekçeli)' : '') + (r.source === 'manuel' ? (r.fileName ? ' · tablo' : ' · elle') : r.ocrGuven !== undefined ? ` · OCR %${r.ocrGuven}` : '');
   secenekler(F.taxpayerId, r.taxpayerId, 'Seçiniz');
   F.merchant.value = f.merchant; F.date.value = f.date || ''; F.receiptNo.value = f.receiptNo; F.vkn.value = f.vkn;
   F.total.value = f.totalCents === null ? '' : tl(f.totalCents);
@@ -1123,6 +1142,57 @@ async function pdfParcalari(blob, pxGenislik, motor) {
 
 // ------------------------------------------------------------------ olaylar
 function bagla() {
+  if (['127.0.0.1','localhost'].includes(location.hostname)) {
+    fetch('./api/local').then(r=>r.json()).then(data=>{
+      if (data.alpello !== true) return;
+      $('#yerelAlan').hidden=false;
+      $('#yerelBilgi').textContent='Yerel sunucu bağlı · XLS desteği açık';
+      $('#tablo').accept='.xlsx,.xls,.csv';
+    }).catch(()=>{});
+  }
+  for (const id of ['tablo','pdfGiris']) $('#'+id).addEventListener('change', async e=>{
+    const file=e.target.files[0], mk=mukellef(D.ayar.aktifMukellef);
+    e.target.value='';
+    if (!file) return;
+    if (!mk) return bildir('Önce mükellef seçin.');
+    const info=$('#aktarBilgi'), partiId=yeniId();
+    let count=0;
+    const kontrol=()=>{
+      if (store.kilitli() || mukellef(D.ayar.aktifMukellef)!==mk) throw Error('Mükellef veya oturum değişti.');
+    };
+    $('#tablo').disabled=$('#pdfGiris').disabled=true;
+    try {
+      info.textContent='Dosya okunuyor…';
+      if (id==='pdfGiris') {
+        if (file.size>8000000) throw Error('PDF sınırı 8 MB.');
+        const pages=await yerel('pdf',file);
+        kontrol();
+        const files=pages.map((s,i)=>new File([Uint8Array.from(atob(s),c=>c.charCodeAt(0))],file.name+'-'+(i+1)+'.jpg',{type:'image/jpeg'}));
+        await dosyalariAl(files,partiId);
+        info.textContent=pages.length+' sayfa işlendi. Sonuçları kuyruktan kontrol edin.';
+        return;
+      }
+      const {accepted,skipped}=hazirla(await tablo(file),mk,D.kayitlar);
+      kontrol();
+      const ozet=accepted.length+' fiş uygun, '+skipped.length+' satır atlandı. '+skipped.slice(0,5).join(' · ');
+      info.textContent=ozet;
+      if (!accepted.length) return;
+      const sum=accepted.reduce((n,f)=>n+f.totalCents,0);
+      if (!await onayla(mk.name+' • '+TL(sum)+' • '+ozet+' İlk fiş: '+accepted[0].merchant+' '+TL(accepted[0].totalCents),'İçe aktar','Kontrol listesine ekle')) return;
+      for (const fis of accepted) {
+        kontrol();
+        const rec={id:yeniId(),taxpayerId:mk.id,partiId,status:'kontrol',fis,created:new Date().toISOString(),
+          source:'manuel',hasPhoto:false,raw:'',note:'',ocrNot:'Tablodan alındı.',fileName:file.name};
+        if (mukerrerBul(rec,D.kayitlar).some(x=>x.seviye==='hata')) continue;
+        await kayitYaz(rec); count++;
+      }
+      info.textContent=count+' fiş eklendi. '+ozet;
+    } catch(err) { info.textContent=count+' kayıt eklendi. '+err.message; }
+    finally {
+      $('#tablo').disabled=$('#pdfGiris').disabled=false;
+      if (!store.kilitli()) listeCiz();
+    }
+  });
   $$('.alt-menu button').forEach(b => b.addEventListener('click', () => ekran(b.dataset.ekran)));
   $('#aktifMukellef').addEventListener('change', async e => { await ayarYaz({ aktifMukellef: e.target.value }); D.gosterilen = SAYFA; mukellefleriCiz(); listeCiz(); });
   $('#btnKilitle').addEventListener('click', kilitle);

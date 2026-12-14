@@ -100,7 +100,16 @@ async function inflate(bayt) {
   if (typeof DecompressionStream === 'undefined') throw new Error('Bu tarayıcı sıkıştırılmış Excel dosyası açamıyor (iOS 16.4+ gerekir).');
   const ds = new DecompressionStream('deflate-raw');
   const akis = new Blob([bayt]).stream().pipeThrough(ds);
-  return new Uint8Array(await new Response(akis).arrayBuffer());
+  const reader = akis.getReader(), chunks = [];
+  let size = 0;
+  for (;;) {
+    const {done, value} = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > 16000000) { await reader.cancel(); throw new Error('Excel sayfası çok büyük.'); }
+    chunks.push(value);
+  }
+  return new Uint8Array(await new Blob(chunks).arrayBuffer());
 }
 
 async function zipOku(buf) {
@@ -138,10 +147,11 @@ const metinler = x => [...x.matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)].map(m =
  * İlk sayfanın ilk dolu satırını (başlıklar) ve sonraki satırı (örnek) okur.
  * @returns {{ basliklar: string[], ornek: string[] }}
  */
-export async function xlsxBasliklar(buf) {
+export async function xlsxBasliklar(buf, tumu = false) {
   const al = await zipOku(buf);
   const wb = await al('xl/workbook.xml');
   if (!wb) throw new Error('Excel çalışma kitabı bulunamadı.');
+  if (tumu && /date1904="(1|true)"/.test(wb)) throw new Error("1904 tarih sistemi için CSV kullanın.");
   const ilkRid = (wb.match(/<sheet\b[^>]*r:id="([^"]+)"/) || [])[1];
   const rels = (await al('xl/_rels/workbook.xml.rels')) || '';
   let hedef = 'worksheets/sheet1.xml';
@@ -165,12 +175,15 @@ export async function xlsxBasliklar(buf) {
       if (tip === 's') v = paylasilan[+((ic.match(/<v>([\s\S]*?)<\/v>/) || [])[1])] ?? '';
       else if (tip === 'inlineStr') v = metinler(ic);
       else v = xmlCoz((ic.match(/<v>([\s\S]*?)<\/v>/) || [])[1] || '');
+      if (kol > 16383 || (tumu && kol > 255)) throw new Error("Çok fazla sütun.");
       hucre[kol] = v.trim();
     }
     const dolu = Array.from(hucre, x => x || '');
     if (dolu.filter(Boolean).length) satirlar.push(dolu);
-    if (satirlar.length >= 2) break;
+    if (satirlar.length > 1001) throw new Error("En çok 1000 belge yükleyin.");
+    if (!tumu && satirlar.length >= 2) break;
   }
   if (!satirlar.length) throw new Error('Şablonda başlık satırı bulunamadı.');
+  if (tumu) return satirlar;
   return { basliklar: satirlar[0], ornek: satirlar[1] || [] };
 }

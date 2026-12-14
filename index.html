@@ -90,6 +90,20 @@
         <label for="galeri" class="buyuk-btn">🖼️<span>Galeriden toplu seç</span></label>
       </div>
     </div>
+    <section class="kart">
+      <h2>Belge aktarımı</h2>
+      <label for="tablo" class="btn tam">Excel veya CSV yükle</label>
+      <input class="dosya-gizli" id="tablo" type="file" accept=".xlsx,.csv">
+      <p class="kucuk">İlk sayfada her satır bir fiş olmalı. Tarih, Satıcı, Fiş No, VKN, Toplam ve KDV sütunlarını kullanın. Tutarları TL olarak girin.</p>
+      <div id="yerelAlan" hidden>
+        <input class="dosya-gizli" id="pdfGiris" type="file" accept=".pdf">
+        <label class="btn tam" for="pdfGiris">PDF yükle · sayfa başına bir fiş</label>
+        <label><input id="zeka" type="checkbox" autocomplete="off"> Fişleri yerel yapay zekâ ile oku</label>
+        <p class="kucuk">Her fotoğrafta tek fiş kullanın. Model yanıt vermezse OCR devreye girer. Yapay zekâ sonuçlarını kontrol edip topluca onaylayabilirsiniz.</p>
+      </div>
+      <p id="yerelBilgi" class="kucuk">Görsel yapay zekâ, PDF ve eski XLS dosyaları için bilgisayarda yerel sürümü açın.</p>
+      <p id="aktarBilgi" role="status" class="kucuk"></p>
+    </section>
     <button class="btn tam" id="btnElle">Elle fiş ekle (fotoğrafsız)</button>
     <section id="seriSonuc" class="kart seri-sonuc" hidden>
       <h2>Son fiş serisi</h2>

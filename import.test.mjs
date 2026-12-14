@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import {csv, hazirla, belge} from './import.js';
+import {excelOlustur,csvOlustur} from './export.js';
+import {xlsxBasliklar} from './xlsx.js';
+import {dogrula} from './parser.js';
+const mk={name:'Deneme',id:'a',vkn:'1234567890'};
+const rows=csv('Tarih;Satıcı;Fiş No;Genel Toplam;KDV;VKN\r\n01.01.2025;"A;B";001;1.100,00;100,00;1234567890');
+const {accepted,skipped}=hazirla([...rows,rows[1]],mk,[]);
+assert.equal(skipped.length,1);
+const fis=accepted[0];
+assert.equal(fis.totalCents,110000);
+assert.equal(fis.merchant,'A;B');
+assert.equal(fis.vatLines[0].rate,10);
+const records=[{fis,taxpayerId:'a',id:'x',status:'kontrol'}];
+const bytes=excelOlustur(records,[mk]);
+const data=await xlsxBasliklar(bytes,true);
+for(const table of [data,csv(csvOlustur(records,()=>mk.name))]){
+  assert.deepEqual(hazirla(table,mk,[]).accepted,[fis]);
+  assert.equal(hazirla(table,mk,records).accepted.length,0);
+  assert.equal(hazirla(table,{...mk,name:'Başka'},[]).accepted.length,0);
+}
+assert.equal((await xlsxBasliklar(bytes)).basliklar[0],'Mükellef');
+assert.throws(()=>belge({total:'1O0,00'}));
+assert.throws(()=>csv('a;"b'));
+assert.throws(()=>hazirla([['Tarih','Satıcı','Toplam','Tutar']],mk,[]));
+const mixed=belge({total:'230',vat10:'10',vat20:'20'});
+assert.equal(mixed.vatCents,3000);
+assert.ok(dogrula(mixed).some(x=>x.alan==='vatLines'));
+assert.equal(belge({total:'101',vat:'1'}).totalCents,10100);
+console.log('Aktarım kontrolleri geçti');

@@ -2,9 +2,9 @@
 // Her uygulama oturumu, etkin işçinin birlikte indirdiği sürümü kullanır.
 // Büyük OCR dosyaları (.wasm, .traineddata) OCR işçisi tarafından ayrı önbellekte tutulur.
 'use strict';
-const SURUM = 'alpello-kabuk-v0.7.6';
+const SURUM = 'alpello-kabuk-v0.8.0';
 const KABUK = [
-  './', './index.html', './app.css', './app.js', './archive.js', './parser.js', './store.js', './crypto.js', './ocr.js', './ocr-worker.js', './onisleme.js', './ocr-cekirdek.js',
+  './', './index.html', './app.css', './app.js', './import.js', './archive.js', './parser.js', './store.js', './crypto.js', './ocr.js', './ocr-worker.js', './onisleme.js', './ocr-cekirdek.js',
   './xlsx.js', './export.js', './backup.js', './manifest.webmanifest', './icon.svg', './apple-touch-icon.png',
   './icon-192.png', './icon-512.png', './icon-maskable-512.png', './favicon.ico',
   './tesseract-core-simd-lstm.js', './tesseract-core-lstm.js',
