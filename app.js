@@ -1,4 +1,4 @@
-// ALPELLO Mobil v0.3 — uygulama akışı
+// ALPELLO Mobil v0.8.0 — uygulama akışı
 import {yerel, tablo, hazirla, belge} from './import.js';
 import * as store from './store.js';
 import { ocr, griJpeg } from './ocr.js';
@@ -1536,7 +1536,21 @@ async function baslat() {
     kuyrukCalistir();
   }
   store.kaliciIste();
-  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('./sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    navigator.serviceWorker.register('./sw.js', { updateViaCache:'none' }).then(reg=>{
+      const duyur=()=>bildir('Yeni sürüm hazır. Kaydedip tüm ALPELLO sekmelerini kapatın ve tekrar açın.',9000);
+      if (reg.waiting) duyur();
+      reg.addEventListener('updatefound',()=>{
+        const worker=reg.installing;
+        worker?.addEventListener('statechange',()=>{
+          if (worker.state==='installed' && navigator.serviceWorker.controller) duyur();
+        });
+      });
+      document.addEventListener('visibilitychange',()=>{
+        if (!document.hidden) reg.update().catch(()=>{});
+      });
+    }).catch(()=>bildir('Çevrimdışı güncelleme denetlenemedi.'));
+  }
 }
 
 baslat();

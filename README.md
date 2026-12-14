@@ -1,7 +1,7 @@
-# ALPELLO Mobil — v0.7.1
+# ALPELLO Mobil — v0.8.0
 
 iPhone'da Safari'den açılıp ana ekrana uygulama olarak eklenen fiş tarama, arşiv ve muhasebe hazırlığı uygulaması (PWA).
-Sunucu, ücretli API veya hesap gerektirmez. Fotoğraflar, OCR ve veriler tamamen telefonda kalır.
+GitHub Pages üzerinde OCR, XLSX ve CSV cihazda çalışır. Görsel model, eski XLS ve PDF girişi için [yerel sürüm](YEREL.md) gerekir. Yerel sürüm ve GitHub Pages farklı tarayıcı arşivleri kullanır.
 
 ## GitHub Pages
 
