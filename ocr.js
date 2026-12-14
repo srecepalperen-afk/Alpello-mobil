@@ -3,7 +3,7 @@
 const ZAMAN_ASIMI_MS = 180000;
 
 /** Görseli çözüp gri tona çevirir (ana iş parçacığında; tüm iOS sürümlerinde çalışır) */
-async function griGoruntu(blob) {
+export async function griGoruntu(blob) {
   const url = URL.createObjectURL(blob);
   try {
     const img = new Image();

@@ -252,7 +252,7 @@
    * 4) Her fiş için yazının eğimine göre döndürülmüş dikdörtgen (kenar payıyla)
    * @returns {{ dortgenler: number[][][], ayrinti: object }}
    */
-  function metinBloklari(g, w, h) {
+  function metinBloklari(g, w, h, esik = 0.8) {
     const W1 = w + 1, I = new Float64Array(W1 * (h + 1));
     for (let y = 0; y < h; y++) { let sat = 0; for (let x = 0; x < w; x++) { sat += g[y * w + x]; I[(y + 1) * W1 + x + 1] = I[y * W1 + x + 1] + sat; } }
     const R = Math.max(8, Math.round(Math.min(w, h) / 90));
@@ -263,7 +263,7 @@
       for (let x = 0; x < w; x++) {
         const x0 = Math.max(0, x - R), x1 = Math.min(w, x + R + 1);
         const m = (I[y1 * W1 + x1] - I[y0 * W1 + x1] - I[y1 * W1 + x0] + I[y0 * W1 + x0]) / ((x1 - x0) * (y1 - y0));
-        if (m > kagit && g[y * w + x] < m * 0.8) murekkep[y * w + x] = 1;
+        if (m > kagit && g[y * w + x] < m * esik) murekkep[y * w + x] = 1;
       }
     }
     // Bağlı bileşenler (karakter adayları)
@@ -723,14 +723,18 @@
     let bul = dortgen ? { dortgen, guven: 'verilen', tumu: [dortgen] } : fisBul(g, w, h);
     // Birbirine değen / üst üste binen fişler kâğıt sınırıyla ayrılamaz: yazı düzeninden ayrılır
     if (!dortgen) {
-      const mb = metinBloklari(g, w, h);
+      let mb = metinBloklari(g, w, h);
+      if (mb.dortgenler.length < 5 && mb.ayrinti.hm <= 10 && mb.ayrinti.satir > 150) {
+        const soluk=metinBloklari(g,w,h,0.92);
+        if (soluk.dortgenler.length>=4) mb=soluk;
+      }
       // Yalnızca yan yana fişler varsa (ızgara düzeni) kullanılır: tek bir uzun fişin bulanık ya da bantlı yerinden
       // yanlışlıkla bölünmesini önler. Aralarında boşluk olan alt alta fişleri kâğıt yöntemi (fisBul) zaten ayırır.
       const kutu = q => ({ x1: Math.min(...q.map(p => p[0])), x2: Math.max(...q.map(p => p[0])), y1: Math.min(...q.map(p => p[1])), y2: Math.max(...q.map(p => p[1])) });
       const K = mb.dortgenler.map(kutu);
       const yanYana = K.some((a, i) => K.some((b, j) => j > i && Math.min(a.x2, b.x2) <= Math.max(a.x1, b.x1) + 0.15 * Math.min(a.x2 - a.x1, b.x2 - b.x1)
         && Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1) >= 0.5 * Math.min(a.y2 - a.y1, b.y2 - b.y1)));
-      if (mb.dortgenler.length >= 2 && yanYana && mb.dortgenler.length >= bul?.tumu?.length) bul = { dortgen: mb.dortgenler[0], guven: 'metin', tumu: mb.dortgenler };
+      if (mb.dortgenler.length >= 2 && yanYana && mb.dortgenler.length >= (bul?.tumu?.length ?? 0)) bul = { dortgen: mb.dortgenler[0], guven: 'metin', tumu: mb.dortgenler };
     }
     let r;
     if (bul) r = duzelt(g, w, h, bul.dortgen, hedefGenislik);
@@ -741,7 +745,15 @@
     return { g: s, w: r.w, h: r.h, dortgen: bul ? bul.dortgen : null, tumu: bul ? bul.tumu : [], kirpildi: !!bul, guven: bul ? bul.guven : 'yok', ms: Date.now() - t0 };
   }
 
-  const api = { gri, kucult, fisBul, metinBloklari, duzelt, golgeGider, kontrast, keskinlestir, sauvola, pgm, isle, otsu };
+  // Geniş integral tabloları yerine tek geçişli yerel eşikleme.
+  function yerelEsik(g,w,h) {
+    const ort=kutuBulanik(g,w,h,Math.max(6,Math.round(w/60)));
+    const sonuc=new Uint8Array(g.length);
+    for(let i=0;i<g.length;i++) sonuc[i]=g[i]<ort[i]-10?0:255;
+    return sonuc;
+  }
+
+  const api = { yerelEsik, gri, kucult, fisBul, metinBloklari, duzelt, golgeGider, kontrast, keskinlestir, sauvola, pgm, isle, otsu };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   kok.AlpelloOnisleme = api;
 })(typeof self !== 'undefined' ? self : globalThis);

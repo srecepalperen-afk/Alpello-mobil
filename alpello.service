@@ -1,0 +1,21 @@
+[Unit]
+Description=ALPELLO Mobil HTTPS
+After=network-online.target ollama.service
+
+[Service]
+User=alpello
+WorkingDirectory=/opt/alpello
+EnvironmentFile=/etc/alpello/server.env
+RuntimeDirectory=alpello
+RuntimeDirectoryMode=0700
+Environment=ALPELLO_TOKEN_FILE=/run/alpello/session
+ExecStart=/opt/alpello/.venv/bin/python /opt/alpello/yerel.py
+Restart=on-failure
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

@@ -196,7 +196,8 @@ try:
         pg.click('.alt-menu [data-ekran=ayarlar]'); pg.wait_for_timeout(300)
         pg.click('#btnSifreAc')
         diyalog(pg, {'p1': 'kisa', 'p2': 'kisa'})
-        sonuc('Zayıf parola reddedildi', '8 karakter' in pg.inner_text('#dialogHata'))
+        pg.wait_for_timeout(300)
+        sonuc('Zayıf parola reddedildi', '8 karakter' in pg.inner_text('#dialogHata'), pg.inner_text('#dialogHata'))
         pg.fill('#dialogAlanlar [name=p1]', 'Muhasebe2026'); pg.fill('#dialogAlanlar [name=p2]', 'Muhasebe2026'); pg.click('#dialogEvet')
         pg.wait_for_selector('#dialog:not([hidden])', timeout=60000)  # v0.1 verisini sil sorusu
         diyalog(pg)

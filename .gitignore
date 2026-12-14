@@ -2,3 +2,9 @@ tests/out/
 node_modules/
 .DS_Store
 __pycache__/
+
+.venv/
+.env
+*.pem
+*.key
+server.env

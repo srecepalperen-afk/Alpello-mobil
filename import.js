@@ -1,12 +1,22 @@
 import {normalize, kurus, mukerrerBul} from './parser.js';
 import {xlsxBasliklar} from './xlsx.js';
 
+let token='';
+export function anahtarAta(t) { token=t.trim(); }
+
 export async function yerel(yol, dosya) {
-  const r = await fetch('./api/' + yol, {method:'POST', headers:{'X-Alpello':'1'}, body:dosya, redirect:'error'});
-  if (!r.headers.get('content-type')?.includes('application/json')) throw Error('Bu özellik için ALPELLO yerel sunucusunu açın.');
-  const data = await r.json();
-  if (!r.ok) throw Error(data.error || 'Dosya açılamadı.');
-  return data;
+  const headers={'X-Alpello':'1'};
+  if (token) headers.Authorization='Bearer '+token;
+  const abort=new AbortController();
+  const timer=setTimeout(()=>abort.abort(),yol==='check'?10000:315000);
+  try {
+    const r=await fetch('./api/'+yol,{method:'POST',headers,body:dosya,redirect:'error',
+      cache:'no-store',signal:abort.signal});
+    if (!r.headers.get('content-type')?.includes('application/json')) throw Error('ALPELLO sunucusu yanıt vermedi.');
+    const data=await r.json();
+    if (!r.ok) throw Object.assign(Error(data.error || 'İşlem tamamlanamadı.'),{status:r.status});
+    return data;
+  } finally { clearTimeout(timer); }
 }
 
 export function csv(s) {
@@ -45,11 +55,11 @@ export async function tablo(file) {
 
 const key = x => String(x).toLowerCase().replace(/ı/g,'i').normalize('NFD').replace(/[^a-z0-9]/g,'');
 const fields = {
-  merchant:['satici','saticiunvani','firma','unvan','firmaadi','isyeri'],
-  receiptNo:['fisno','fisnumarasi','belgeno','faturano','belgenumarasi'],
-  date:['tarih','fistarihi','belgetarihi','faturatarihi'],
+  merchant:['satici','saticiunvani','saticiadi','tedarikci','ticariunvan','magaza','firma','unvan','firmaadi','isyeri'],
+  receiptNo:['fisno','fisnumarasi','belgeno','faturano','evrakno','belgenumarasi'],
+  date:['tarih','fistarihi','belgetarihi','islemtarihi','faturatarihi'],
   vkn:['vkn','vergino','vergikimlikno','vkntckn','saticivkntckn','tckn'],
-  total:['toplam','geneltoplam','toplamtl','tutar','toplamtutar','kdvdahiltutar'],
+  total:['toplam','geneltoplam','toplamtl','tutar','toplamtutar','kdvdahiltutar','odenecektutar','geneltoplamtl','bruttutar'],
   vat:['kdv','kdvtl','kdvtoplam','toplamkdv','kdvtutari'],
   vat1:['kdv1'],vat10:['kdv10'],vat20:['kdv20'],
   base1:['matrah1'],base10:['matrah10'],base20:['matrah20'],
@@ -74,14 +84,24 @@ export function belge(x) {
   return normalize({merchant:x.merchant,date:x.date,receiptNo:x.receiptNo,vkn:x.vkn,
     payment:x.payment,totalCents,vatCents,kvCents,vatLines});
 }
-export function hazirla([header=[],...rows], mk, existing) {
+export function sutunOner(header) {
   const cols = {};
   header.forEach((h,i)=>{
     const name = Object.keys(fields).find(f=>fields[f].includes(key(h)));
     if (!name) return;
-    if (name in cols) throw Error('Birden fazla eşleşen sütun var: '+h);
+    if (name in cols) { cols[name]=-1; return; }
     cols[name]=i;
   });
+  return cols;
+}
+export const alanlar={merchant:'Satıcı',date:'Tarih',receiptNo:'Fiş no',vkn:'VKN / TCKN',total:'Genel toplam',
+  vat:'KDV toplamı',payment:'Ödeme',kv:'Konaklama vergisi',taxpayer:'Mükellef',taxId:'Mükellef VKN',
+  vat1:'KDV %1',vat10:'KDV %10',vat20:'KDV %20',base1:'Matrah %1',base10:'Matrah %10',base20:'Matrah %20'};
+
+export function hazirla([header=[],...rows], mk, existing, cols=sutunOner(header)) {
+  const indexes=Object.values(cols);
+  if (indexes.some(i=>!Number.isInteger(i)||i<0||i>=header.length)||new Set(indexes).size!==indexes.length)
+    throw Error('Her alan için ayrı bir sütun seçin. Çakışan başlıkları eşleştirin.');
   if (!('date' in cols && 'total' in cols && ('merchant' in cols || 'vkn' in cols)))
     throw Error('İlk satırda tarih, toplam ve satıcı veya VKN başlığı olmalı.');
   const accepted=[], skipped=[], known=[...existing];

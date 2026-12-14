@@ -206,3 +206,20 @@ table.lo tfoot td { font-weight: 700; border-bottom: 0; }
 table.lo tr.lo-gider td { background: rgba(120, 160, 60, .08); }
 .lo-bos { color: var(--soluk); }
 .lo-ozet { display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 14px; padding: 8px 2px; }
+
+#detay.karsilastir .sayfa-icerik {
+  display:grid; grid-template-columns:minmax(0,42fr) minmax(0,58fr);
+  align-items:start; gap:12px; max-width:1210px;
+}
+#belgeResim { position:sticky; top:0; min-width:0 }
+#belgeResim .gorsel { max-height:68vh }
+.belgeAlan, .belgeAlan input, .belgeAlan select { min-width:0; max-width:100% }
+#yerelAlan label, #yerelAlan select, #anahtar { display:block; width:100%; margin-block:8px }
+#aktarBilgi { white-space:pre-line; overflow-wrap:anywhere }
+@media(max-width:640px) {
+  #detay.karsilastir .sayfa-icerik { grid-template-columns:36% minmax(0,1fr); padding-inline:6px; gap:6px }
+  .karsilastir .belgeAlan :is(.iki,.uc,.dort) { grid-template-columns:minmax(0,1fr); flex-wrap:wrap }
+  .karsilastir .belgeAlan { overflow-x:auto }
+  #gorselIpucu { font-size:12px }
+  #belgeResim:has(.buyuk) { z-index:3; width:calc(100vw - 12px); background:var(--zemin) }
+}

@@ -160,9 +160,25 @@ const ORAN_KALEM = /(?:^|\s)(?:[%&“”"'°º‰X×sSWw$#@4]|96|5)?\s?(0|0?1|0?
  */
 export function metindenAyristir(text) {
   const satirlar = String(text || '').split(/\r?\n/).map(s => s.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  // Ayrı satırda tek başına gelen fiş numarası. Z No ve EKÜ gibi etiketleri birleştirme.
+  for (let i=0;i+1<satirlar.length;i++) {
+    if (/^(?:F[I1]S|BELGE)\s*N[O0]\s*[:.]?$/.test(sade(satirlar[i])) && /^\d{1,10}$/.test(satirlar[i+1]))
+      satirlar[i]+=' '+satirlar.splice(i+1,1)[0];
+  }
   const S = satirlar.map(sade);
   const notlar = [];
   const out = { merchant: '', date: null, receiptNo: '', vkn: '', totalCents: null, vatCents: null, vatLines: [], kvCents: null, kvRate: null, payment: '', notlar };
+
+  // Yalnız etiketli tutar alanında 0/O ve 1/I karışıklıklarını düzelt.
+  for (let i=0;i<S.length;i++) {
+    if (!(RE.kdvToplam.test(S[i]) || (RE.toplam.test(S[i]) && !RE.toplamDegil.test(S[i])) || /^KDV\s/.test(S[i]))) continue;
+    const m=satirlar[i].match(/(?:^|[\s*:₺])([0-9OoIl]{1,9}[.,][0-9OoIl]{2})(?:\s*(?:TL|₺))?$/);
+    if (!m || !/\d/.test(m[1]) || !/[OoIl]/.test(m[1])) continue;
+    satirlar[i]=satirlar[i].replace(m[1],m[1].replace(/[Oo]/g,'0').replace(/[Il]/g,'1'));
+    S[i]=sade(satirlar[i]);
+    out.tutarDuzeltildi=true;
+    notlar.push('Tutardaki OCR karakteri düzeltildi. Asıl fişle karşılaştırın.');
+  }
 
   // Tarih: önce "TARİH" etiketli satır
   const tIdx = S.findIndex(s => /TAR[I1]H/.test(s) && tarih(s));

@@ -1,7 +1,16 @@
-# ALPELLO Mobil — v0.8.0
+# ALPELLO Mobil — v0.9.0
 
 iPhone'da Safari'den açılıp ana ekrana uygulama olarak eklenen fiş tarama, arşiv ve muhasebe hazırlığı uygulaması (PWA).
-GitHub Pages üzerinde OCR, XLSX ve CSV cihazda çalışır. Görsel model, eski XLS ve PDF girişi için [yerel sürüm](YEREL.md) gerekir. Yerel sürüm ve GitHub Pages farklı tarayıcı arşivleri kullanır.
+Bu geliştirme dalında görsel yapay zekâ ALPELLO sunucusunda varsayılan motordur. [Kurulum ve iPhone bağlantısı](YEREL.md) yerel ve sürekli açık sunucu seçeneklerini anlatır. GitHub Pages sürümü yalnızca cihazdaki OCR motorunu çalıştırabilir.
+
+## 0.9.0 ile belge okuma
+
+- Görsel model aynı fişin perspektifi düzeltilmiş ve gölgesi azaltılmış görünümlerini okur. Eksik veya farklı sonuçlar için yerel eşikleme ile üçüncü bir görüntü hazırlanır. Net olmayan harflerin kurtarılması garanti edilemez. Toplam veya kimlik alanlarında çözülemeyen çelişkiler kontrol gerektirir.
+- Ekle ekranında motoru seçin. Sunucuda yapay zekâ, isteğe bağlı OCR yedeği ve yalnız OCR seçenekleri vardır. Birincil modda OCR kendiliğinden devreye girmez. Modelin sunucuda bulunması okumanın başarılı olduğu anlamına gelmez.
+- Tek başına banka slipi masraf belgesi olarak onaylanamaz. Kart bölümünün de basıldığı mali fişlerde satıcı, mali fiş numarası ve TOPKDV esas alınır. Akaryakıtta litre ve birim fiyat genel toplam yerine kullanılmamalıdır.
+- Birden fazla Excel veya CSV dosyası seçilebilir. Tanınmayan başlıkları örnek satır üzerinden eşleştirin. Kaydetmeden önce mükellefi, tutarları ve atlanan satırları inceleyin.
+- Detay ekranında asıl fotoğraf ile form yan yana görünür. Orijinal ile kırpılan bölge arasında geçiş yapabilirsiniz. Aynı karede çok küçük veya üst üste binmiş fişler varsa bölge sayısını elle karşılaştırın.
+- Görsel modelle toplu onay için iki görüntüden gelen yapılandırılmış sonuçlar aynı olmalı ve belge kontrollerini geçmelidir. Aynı modelin aynı hatayı iki kez yapması mümkündür. Tablodan gelen ve elle değiştirilen satırlar kullanıcı kontrolünde kalır. LUCA şablon doğrulaması korunur.
 
 ## GitHub Pages
 
@@ -20,9 +29,9 @@ Yeni sürümün uygulama dosyaları internet varken birlikte indirilir. Yeni sü
 
 1. **Ekle → Seri fiş çek**: kamera açık kalır. **Otomatik çekim** açıksa fiş kadrajda sabit durduğunda dokunmadan çekilir; sahne değişene kadar aynı fiş tekrar çekilmez. Dokunarak çekim ve galeriden toplu seçim de olur.
    - **Tek fotoğrafta birden fazla fiş** varsa her fiş otomatik bulunur, ayrı kırpılır ve ayrı kayıt olur. Aralarında boşluk olan fişler kâğıt sınırından, **birbirine değen / üst üste binen fişler yazı düzeninden** (satır hizası ve aradaki ince kâğıt kenarı çizgisi) ayrılır. Orijinal fotoğraf bir kez saklanır, kayıtlar onu paylaşır.
-   - Kredi kartı slipi (POS) ve yazısız/kesik parçalar fiş kaydı oluşturmaz. Aynı fişin ikinci fotoğrafı mükerrer olarak işaretlenir.
+   - Kesik parçalar okunamadı olarak işaretlenebilir. POS slipleri ayrı kontrol edilir. Aynı fişin ikinci fotoğrafı mükerrer olarak işaretlenir.
 2. Fişler arka planda sırayla okunur. Uygulama kapanırsa okunmamış fişler kaybolmaz.
-3. **Tüm kontrolleri geçen fişler otomatik onaylanır**; yalnızca şüpheli fişler "Kontrol" durumunda size sunulur.
+3. OCR otomatik onayı açıksa yalnız gerekli koşulları sağlayan OCR kayıtları otomatik onaylanır. Yapay zekâ sonuçları kontrol listesine gelir.
 4. Bir parti okunup bitince **A4 PDF otomatik hazırlanır** (Ayarlar'dan kapatılabilir); bildirimden paylaşılır.
 5. **Excel / CSV / LUCA / A4 PDF** çıktıları "Fişler → Excel / CSV / LUCA" ekranından, mükellef, tarih ve onay filtresiyle alınır.
    - **LUCA muhasebe önizlemesi**, seçili mükellef için tutarları, borç/alacak toplamını, hesap kodlarına göre satırları ve aktarım dışında kalan fişlerin nedenlerini gösterir. Excel dosyası için doğrulanmış LUCA şablonu gerekir.
@@ -84,6 +93,12 @@ LUCA'nın "Excel'den fiş aktarımı" şablon dosyası uygulamaya yüklenir, sü
 LUCA'nın resmi Excel aktarım şablonuyla gerçek aktarım **hâlâ test edilmedi**.
 
 ## Test durumu
+
+### 0.9.0
+
+Node.js 24 üzerinde `npm test` hem kökteki aktarım testini hem tests klasöründeki testleri bulur. `python tests/photo_e2e.py CHROME TEK_FOTO ÇOKLU_FOTO` özel fotoğraflarla OCR, tekrar yükleme, bölge ayırma, karşılaştırma ve Excel akışını sınar. Playwright ve openpyxl gerekir. ALPELLO_TRUTH ortam değişkeni verilirse tek fotoğraf ve ardından bölge sırasındaki referans değerleri içeren JSON dizisiyle alanları karşılaştırır. Referansı belirsiz bir belge için null kullanın. Fotoğrafları ve bu dosyayı depoya koymayın.
+
+`tests/e2e.py` önceki sürümden geçiş, şifreleme ve yedek için v0.1 kaynaklarıyla üç örnek görüntü gerektirir. Chromium iPhone ölçülerinde çalıştırılsa da Safari testi sayılmaz. Aşağıdaki eski ölçümler yalnız adı geçen sürümlere aittir.
 
 ### v0.7
 
@@ -164,6 +179,13 @@ Yukarıdaki v0.5 ve v0.6 ölçüm sonuçları önceki geliştirme çalışmalar�
 
 ## Güvenlik notları
 
-- Uygulama hiçbir veriyi cihaz dışına göndermez; içerik güvenlik politikası (CSP) yalnızca kendi dosyalarına izin verir. Mükellef bilgileri hiçbir dış servise gitmez.
+- OCR ve XLSX/CSV okuma cihazda çalışır. Görsel model seçildiğinde fotoğraflar, PDF ve eski XLS açılırken dosya içeriği aynı adresteki ALPELLO sunucusuna gönderilir. Model sunucusu o bilgisayarın yerel arayüzünde çalışmalıdır. HTTPS oturum anahtarı tarayıcı veritabanına yazılmaz.
 - Gerçek mükellef verisi için şifrelemeyi açın. Yedekler her zaman şifrelidir; Excel/CSV/PDF çıktıları şifresizdir.
 - Gerçek mükellef verilerini veya yedekleri bu herkese açık depoya yüklemeyin.
+
+## 0.9.0 ölçüm sınırları
+
+- İki gerçek fotoğrafta Chromium ile OCR yolunda 14 bölge bulundu. Okunamayan bir bölge referans karşılaştırmasına alınmadı. Kalan 13 belgede toplam, tarih ve VKN 13/13, KDV 10/13, fiş numarası 11/13 eşleşti. Bir kayıt otomatik onaylandı. 12 kayıt kontrol listesinde kaldı. Kontrol kayıtları dahil Excel çıktısında 13 satır doğrulandı.
+- Qwen2.5-VL 3B Q4_K_M görsel modeline iki gerçek fişin ayrı kırpımları llama.cpp üzerinden birer kez verildi. Toplam ve KDV ikisinde de doğruydu. Tarih ve fiş numarası birinde doğruydu. İki VKN de okunamadı. Model işletme türü ve ödeme biçiminde de hata yaptı. İşlemci üzerinde bu iki deneme yaklaşık 134 ve 107 saniye sürdü. Bu, gerçek modelle tam toplu aktarım veya Safari testi değildir.
+- HTTPS ve istemci akışı yerel test sunucusunda örnek model yanıtıyla sınandı. 13 bölge için 26 görsel istek gönderildi. Modelin başarısı bu denemeden çıkarılamaz. Gerçek iPhone, sürekli açık uzak sunucu, canlı LUCA ve gerçek akaryakıt fişi doğrulanmadı.
+- Sunucu kontrollerini çalıştırmak için PyMuPDF kurulu ortamda `python -m unittest discover -s tests -p '*_test.py'` kullanın.

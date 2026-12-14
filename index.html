@@ -63,7 +63,7 @@
     <div class="buton-satir">
       <button class="btn" id="btnAktar">Excel / CSV / LUCA</button>
       <button class="btn" id="btnSonSeri" hidden>Son fiş serisi</button>
-      <button class="btn" id="btnTopluOnay">Uyarısızları onayla</button>
+      <button class="btn" id="btnTopluOnay">Doğrulanmışları onayla</button>
     </div>
     <ul class="liste" id="fisListesi"></ul>
     <button class="btn tam" id="btnDahaFazla" hidden>Daha fazla göster</button>
@@ -93,15 +93,26 @@
     <section class="kart">
       <h2>Belge aktarımı</h2>
       <label for="tablo" class="btn tam">Excel veya CSV yükle</label>
-      <input class="dosya-gizli" id="tablo" type="file" accept=".xlsx,.csv">
+      <input class="dosya-gizli" id="tablo" multiple type="file" accept=".xlsx,.csv">
       <p class="kucuk">İlk sayfada her satır bir fiş olmalı. Tarih, Satıcı, Fiş No, VKN, Toplam ve KDV sütunlarını kullanın. Tutarları TL olarak girin.</p>
+      <label class="onay"><input type="checkbox" id="esle"> Sütunları içe aktarmadan önce düzenle</label>
       <div id="yerelAlan" hidden>
-        <input class="dosya-gizli" id="pdfGiris" type="file" accept=".pdf">
-        <label class="btn tam" for="pdfGiris">PDF yükle · sayfa başına bir fiş</label>
-        <label><input id="zeka" type="checkbox" autocomplete="off"> Fişleri yerel yapay zekâ ile oku</label>
-        <p class="kucuk">Her fotoğrafta tek fiş kullanın. Model yanıt vermezse OCR devreye girer. Yapay zekâ sonuçlarını kontrol edip topluca onaylayabilirsiniz.</p>
+        <input class="dosya-gizli" id="pdfGiris" type="file" multiple accept=".pdf">
+        <label class="btn tam" for="pdfGiris">PDF dosyaları yükle</label>
+        <label id="anahtarAlan" hidden>Sunucu oturum anahtarı
+          <input type="password" autocomplete="off" id="anahtar" autocapitalize="none" spellcheck="false">
+        </label>
+        <button class="btn tam" id="baglan">Bağlantıyı denetle</button>
+        <label>Fotoğraf ve PDF okuma motoru
+          <select id="motor" autocomplete="off">
+            <option value="ocr">Cihazda OCR</option>
+            <option value="ai">Görsel yapay zekâ (birincil)</option>
+            <option value="auto">Yapay zekâ, başarısız olursa OCR</option>
+          </select>
+        </label>
+        <p class="kucuk">Yapay zekâ seçilirse fiş görüntüleri bu sunucuya gönderilir. PDF ve XLS sunucuda açılır. Her fotoğrafta ayrılan fiş sayısını kontrol edin.</p>
       </div>
-      <p id="yerelBilgi" class="kucuk">Görsel yapay zekâ, PDF ve eski XLS dosyaları için bilgisayarda yerel sürümü açın.</p>
+      <p id="yerelBilgi" role="status" class="kucuk">Etkin motor: cihazda OCR. Görsel yapay zekâ için ALPELLO sunucusunun HTTPS adresini açın.</p>
       <p id="aktarBilgi" role="status" class="kucuk"></p>
     </section>
     <button class="btn tam" id="btnElle">Elle fiş ekle (fotoğrafsız)</button>
@@ -115,7 +126,7 @@
         </table>
       </div>
       <button class="btn tam" id="btnSeriTekrar">Eksik fişleri topluca yeniden oku</button>
-      <button class="btn tam" id="btnSeriTopluOnay" hidden>Uyarısız belgeleri topluca onayla</button>
+      <button class="btn tam" id="btnSeriTopluOnay" hidden>Doğrulanmış belgeleri topluca onayla</button>
       <button class="btn birincil tam" id="btnSeriAktar">Serinin LUCA satırları ve Excel</button>
     </section>
     <p class="kucuk">Seçilen fotoğraflar önce cihaza kaydedilir, sonra sırayla otomatik okunur. Uygulama kapansa bile okunmamış fişler kaybolmaz; yeniden açınca okuma kaldığı yerden sürer. Okuma tamamen telefonda yapılır, internet ve ücretli servis gerekmez.</p>
@@ -192,8 +203,10 @@
 <div class="sayfa" id="detay" hidden>
   <div class="sayfa-ust"><button class="geri" data-kapat>‹ Geri</button><strong id="detayBaslik">Fiş</strong><button class="geri sag" id="btnFisSil">Sil</button></div>
   <div class="sayfa-icerik">
+    <div id="belgeResim">
     <div class="gorsel" id="gorselKutu" hidden><img id="detayGorsel" alt="Fiş görseli"></div>
     <p class="kucuk orta" id="gorselIpucu" hidden>Yakınlaştırmak için görsele dokunun. <button type="button" class="btn metin" id="btnOrijinal" hidden>Orijinal fotoğrafı göster</button></p>
+    </div><div class="belgeAlan">
     <div id="detayUyari" class="uyarilar"></div>
     <form id="fisFormu" class="form" autocomplete="off" novalidate>
       <label>Mükellef <select name="taxpayerId"></select></label>
@@ -222,7 +235,7 @@
         <label>Gider hesabı <input name="expenseAccount" placeholder="Mükellef varsayılanı"></label>
       </div>
       <label>Açıklama / masraf türü <input name="note" maxlength="200"></label>
-      <details class="ham"><summary>OCR ham metni</summary>
+      <details class="ham"><summary>Okuma verisi</summary>
         <textarea name="raw" rows="6"></textarea>
         <button type="button" class="btn tam" id="btnMetindenCikar">Metinden alanları yeniden çıkar</button>
       </details>
@@ -232,7 +245,7 @@
       </div>
       <button type="submit" class="btn birincil tam" id="btnOnayla">Kontrol ettim · onayla</button>
       <div class="gezinti"><button type="button" class="btn metin" id="btnOnceki">‹ Önceki</button><button type="button" class="btn metin" id="btnSonraki">Sonraki ›</button></div>
-    </form>
+    </form></div>
   </div>
 </div>
 
@@ -344,6 +357,15 @@
 </div>
 
 <!-- GENEL DİYALOG -->
+<div class="dialog-zemin" id="esleme" hidden>
+  <form class="dialog" id="eslemeForm">
+    <h3>Sütunları eşleştir</h3>
+    <p id="tabloAdi"></p><p>Her alan için bir sütun seçin. Başlığın yanında ilk satırdan örnek gösterilir.</p>
+    <div class="form" id="sutunlar"></div>
+    <button class="btn" type="button" id="eslemeIptal">Atla</button>
+    <button class="btn birincil" type="submit">Önizle</button>
+  </form>
+</div>
 <div class="dialog-zemin" id="dialog" hidden>
   <form class="dialog" id="dialogFormu" novalidate>
     <h3 id="dialogBaslik"></h3>

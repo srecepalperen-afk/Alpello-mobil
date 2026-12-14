@@ -1,8 +1,14 @@
-# ALPELLO Mobil 0.8.0
+# ALPELLO Mobil 0.9.0
 
-## Windows'ta yerel çalıştırma
+## Okuma seçenekleri
 
-Bu dalı ZIP olarak indirip klasöre çıkarın. Python 3.11 veya üzeri ve görsel okuma için Ollama gerekir. Klasörde PowerShell açın.
+- GitHub Pages yalnız statik dosyaları çalıştırır. Bu adreste fotoğraflar cihazdaki OCR ile okunur. XLSX ve CSV tarayıcıda işlenir.
+- ALPELLO sunucusunda görsel yapay zekâ birincil motordur. Ekle ekranında cihaz OCR'ı veya model hiç sonuç vermezse OCR'a geçen seçeneği belirleyebilirsiniz. Modelin kısmen okuduğu belge kontrol listesinde kalır.
+- Her fotoğrafta ayrılan fiş sayısını kontrol edin. Üst üste binmiş veya çok küçük fişler birleşebilir ya da bir fiş iki parçaya ayrılabilir. Orijinal fotoğraf kayıtta tutulur. POS slipi tek başına toplu onaylanamaz.
+
+## Windows bilgisayarda yerel kullanım
+
+Python 3.11 veya üzeri ile Ollama'yı kurun. Bu dalın ZIP dosyasını açtığınız klasörde PowerShell çalıştırın.
 
 ```powershell
 py -m venv .venv
@@ -11,25 +17,41 @@ ollama pull qwen2.5vl:3b
 .\.venv\Scripts\python.exe yerel.py
 ```
 
-Ollama uygulamasını çalışır tutun. Her seferinde aynı bilgisayarda ve aynı tarayıcıda http://127.0.0.1:8765 adresini açın. Sonraki açılışlarda yalnız son komut yeterli. Sunucuyu Ctrl+C ile durdurun. Farklı bir yerel görsel model kullanmak için başlatmadan önce PowerShell'de `$env:ALPELLO_MODEL="model-adı"` ayarlayın.
+Ollama çalışırken http://127.0.0.1:8765 adresini açın. Sonraki başlatmalarda son komut yeterli. Ekle ekranında bağlantıyı denetleyin. Farklı bir Ollama görsel modeli için başlatmadan önce ALPELLO_MODEL ortam değişkenini ayarlayın.
 
-Telefon ve GitHub Pages farklı arşivler kullanır. Yerel sunucu yalnız bilgisayardan erişilebilir. Eski arşivi taşımadan önce yedek alın. Excel aktarımı fotoğrafları ve onay geçmişini taşımaz.
+Alternatif olarak llama.cpp kullanıyorsanız görsel modeli ve ona uygun mmproj dosyasını llama-server ile 127.0.0.1 üzerinde 8081 portunda çalıştırın. ALPELLO_ENGINE değerini llama.cpp yapın. Bağlantı kontrolü yalnız sunucu sağlığını gösterir. Görsel okuma doğruluğu için bilinen bir fişi denetleyin.
 
-## Belge yükleme
+## iPhone ve bilgisayar kapalıyken kullanım
 
-- Mükellefi seçin. Ekle ekranında yerel yapay zekâyı işaretleyin. Fotoğraf başına tek fiş seçin. PDF için sayfa başına bir fiş, en fazla 15 sayfa ve 8 MB kullanın. Sayfalar görüntüye çevrilir. Yerel model başarısız olursa OCR denenir. Önceden bölünmüş fişler OCR ile okunur.
-- Modelin okuduğu kayıtlar kontrol listesine gelir. Model hatalı veya eksik değer üretebilir. Belgeleri karşılaştırın. Uyarısızları toplu onaylama seçeneği vardır.
-- Excel veya CSV yükle seçeneğinde ilk sayfanın ilk satırı başlıktır. En çok 1000 fiş ve 8 MB yükleyin. XLSX ve CSV tarayıcıda, eski XLS yerel sunucuda işlenir. Başlık eşleşmesi tanımlı Türkçe adlara dayanır. Zorunlu alanlar tarih, toplam ve satıcı veya VKN'dir. Fiş No ve VKN'yi baştaki sıfırları korumak için metin olarak kaydedin. Formülleri değere çevirin.
-- Örnek CSV
+Uygulamayı ve modeli aynı sürekli açık özel Linux sunucusunda çalıştırın. Ev bilgisayarı yerine bu sunucu işlem yapar. Bu seçenek sunucu, alan adı ve iPhone tarafından güvenilen bir TLS sertifikası gerektirir. Sunucu ücreti doğabilir. Bilgisayarınız açıksa aynı yapıyı özel ağda da kullanabilirsiniz.
 
-```csv
-Tarih;Satıcı;Fiş No;VKN;Toplam;KDV;Ödeme
-01.01.2025;Örnek Market;001;;110,00;10,00;Kart
+1. Sunucuda Ollama'yı yalnız 127.0.0.1 üzerinde başlatın. Modeli indirin. Uygulamayı normal kullanıcı hesabında çalıştırın. Sunucuya yalnız güvenilir cihazların erişmesini sağlayın. Modelin portunu internete açmayın.
+2. Telefonun özel ağdan çözebildiği sunucu adı, sunucunun ağ adresi ve uygun sertifika dosyalarını hazırlayın. Örnekteki değerleri kendi bilgilerinizle değiştirin. TLS anahtarını ve oturum anahtarını depo dışında tutun.
+3. Aşağıdaki komutları proje klasöründe çalıştırın.
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install pymupdf xlrd
+ollama pull qwen2.5vl:3b
+export ALPELLO_BIND=10.0.0.8
+export ALPELLO_ORIGIN=https://fis.example.org:8765
+export ALPELLO_CERT=/etc/alpello/fullchain.pem
+export ALPELLO_KEY=/etc/alpello/privkey.pem
+.venv/bin/python yerel.py
 ```
 
-- Çok oranlı belgelerde KDV %1, KDV %10, KDV %20 ve karşılık gelen Matrah %1, Matrah %10, Matrah %20 sütunlarını ekleyin. Eksik matrahları kontrol edin. Eşleşmeyen sütunlar aktarılmaz. Mükellef sütunu yoksa seçili mükellef kullanılır. Aynı mükellefte aynı VKN, tarih ve fiş numarasıyla kayıtlı belgeler atlanır.
-- LUCA için mevcut şablon eşleştirme ve test aktarımı adımlarını izleyin.
+4. Safari'de ALPELLO_ORIGIN ile aynı adresi açın. Sertifika uyarısı varsa devam etmeyin. Ekle ekranında sunucunun tek oturumluk bağlantı anahtarını girip **Bağlantıyı denetle** seçeneğine dokunun. Anahtar yalnız bellekte tutulur. Sayfa yenilendiğinde ve kasa kilitlendiğinde tekrar girin. Sunucu yeniden başlatılınca yeni anahtar üretir. Sunucuda kalıcı çalışma için [örnek servis](alpello.service) kullanılabilir.
+5. Fotoğrafların kırpılmış görüntüleri modele, PDF ve eski XLS dosyalarının tamamı bu sunucuya iletilir. Sunucu dosyaları diske kaydetmez. Model sunucusunun erişim ve günlük ayarlarını ayrıca kontrol edin. Ortak kullanıma açık bir sunucuya kişisel veri göndermeyin.
 
-## Test
+GitHub Pages, yerel adres ve özel HTTPS adresi tarayıcıda ayrı arşivler kullanır. Adres değiştirmeden önce şifreli yedek alın. Aynı adreste güncelleme için sekmeleri kapatıp yeniden açın. Site verilerini silmeyin.
 
-Node.js 24 ile `node import.test.mjs` komutunu çalıştırın.
+## Excel ve PDF
+
+- Birden fazla PDF, XLSX, CSV veya XLS seçebilirsiniz. PDF başına en çok 15 sayfa, tablo başına 1000 kayıt ve dosya başına 8 MB sınırı vardır. Her tablonun ilk sayfasının ilk satırında sütun başlıkları olmalıdır.
+- Başlıklar Türkçe eş anlamlılar üzerinden tanınır. Eksik, bilinmeyen veya yinelenen başlıklar için eşleştirme açılır. Eşleştirmeyi elle de açabilirsiniz. Fiş No ve VKN sütunlarını baştaki sıfırlar için metin olarak kaydedin. Formülleri değere dönüştürün.
+- Tarih, toplam ve satıcı veya VKN gerekir. Mükellef sütunu yoksa seçili mükellef kullanılır. Aynı mükellefte VKN, tarih ve fiş numarası aynı belgeler atlanır. İçe aktarılan tablo satırları kontrol listesine alınır.
+- Çok oranlı belgeler için KDV %1, KDV %10, KDV %20 ve ilgili Matrah %1, Matrah %10, Matrah %20 sütunlarını kullanın. LUCA şablon eşleştirme ve test aktarımı zorunluluğu sürer.
+
+## İsteğe bağlı Linux servisi
+
+Örnek birim dosyası uygulamanın /opt/alpello altında, sanal ortamıyla ve ayrı bir alpello hesabıyla kurulduğunu varsayar. /etc/alpello/server.env içine yukarıdaki dört ALPELLO değişkenini export sözcüğü olmadan yazın. Sertifika dosyaları bu hesap tarafından okunabilmelidir. Servis oturum anahtarını terminal yerine /run/alpello/session dosyasına yazar. Dosyayı yalnız yetkili kullanıcıyla okuyun. Birimi /etc/systemd/system altında kurduktan sonra systemctl daemon-reload ve systemctl enable --now alpello.service çalıştırın.
